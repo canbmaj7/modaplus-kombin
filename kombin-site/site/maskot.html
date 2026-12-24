@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maskot önizleme | modaplus</title>
+<style>
+  body { margin: 0; font: 16px/1.5 "Nunito Sans Variable", system-ui, sans-serif; color: #1f1f1f; background: #faf8f4; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; justify-items: center; }
+  #sahne { width: 100%; height: min(62vh, 560px); }
+  #soz { margin: 0; min-height: 3em; text-align: center; font-size: 18px; font-weight: 700; max-width: 34ch; }
+  fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+  legend { float: left; margin-right: 8px; color: #666; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid #c9c4ba; background: #fff; cursor: pointer; }
+  button[aria-pressed="true"] { background: #1f1f1f; color: #fff; border-color: #1f1f1f; }
+  button:focus-visible { outline: 3px solid #8066ad; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="sahne"></div>
+  <p id="soz" aria-live="polite"></p>
+  <fieldset id="ruh"><legend>Hareket</legend></fieldset>
+  <fieldset id="kazak"><legend>Ceket</legend></fieldset>
+</main>
+<script type="module">
+  import "@fontsource-variable/nunito-sans";
+  import { createMascot } from "./src/maskot.js";
+
+  const $ = (id) => document.getElementById(id);
+  if (new URLSearchParams(location.search).has("buyuk")) { document.querySelector("main").style.maxWidth = "none"; $("sahne").style.height = "calc(100vh - 32px)"; }
+  const moods = {
+    selam: ["Selam", "Selam! Dolabını biliyorum, birlikte bakalım mı?"],
+    bekle: ["Bekle", "Buradayım, sorabilirsin."],
+    dusun: ["Düşün", "Dolabındaki parçalarla yan yana koyuyorum…"],
+    al: ["Al", "Bunu al! Dolabındakilere çok yakıştı."],
+    yerine: ["Bunun yerine", "Bunun yerine şu düz modele bak."],
+    alma: ["Alma", "Bence alma. Dolabında buna çok benzeyenler var."],
+  };
+  const q = new URLSearchParams(location.search);
+  const secim = { ruh: q.get("ruh") ?? "selam", kazak: "" };
+
+  const maskot = createMascot($("sahne"), { mood: secim.ruh });
+  maskot.ready.catch((e) => { $("soz").textContent = `Model yüklenemedi: ${e.message}`; });
+  const uygula = {
+    ruh: () => { maskot.setMood(secim.ruh); $("soz").textContent = moods[secim.ruh][1]; },
+    kazak: () => maskot.setOutfit(secim.kazak || undefined),
+  };
+  const dugmeler = (alan, secenekler) => {
+    for (const [deger, ad] of secenekler) {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: ad });
+      const isaretle = () => { for (const d of $(alan).querySelectorAll("button")) d.setAttribute("aria-pressed", d === b); };
+      b.setAttribute("aria-pressed", secim[alan] === deger);
+      b.onclick = () => { secim[alan] = deger; isaretle(); uygula[alan](); };
+      $(alan).append(b);
+    }
+  };
+  dugmeler("ruh", Object.entries(moods).map(([k, [ad]]) => [k, ad]));
+  dugmeler("kazak", [["", "Krem"], ["#a32d3a", "Bordo"], ["#2f5a43", "Yeşil"], ["#26365c", "Lacivert"]]);
+  uygula.ruh();
+</script>
+</body>
+</html>
