@@ -1,0 +1,1 @@
+const items=Insider.systemRules.call('isOnAfterPaymentPage')?Insider.utils.getDataFromIO('transaction','items',[]):Insider.systemRules.call('isOnCartPage')?Insider.utils.getDataFromIO('basket','line_items',[]):[];return items.reduce((t,s)=>t+=s.quantity,0)||Insider.storageAccessor.cartProductList()?.totalQuantity || 0;

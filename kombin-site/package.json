@@ -1,0 +1,17 @@
+{
+  "name": "kombin-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "site"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w site",
+    "build": "npm run build -w site",
+    "api": "node api/server.mjs",
+    "test": "node --test \"test/*.test.mjs\" \"site/test/*.test.js\" \"api/*.test.mjs\""
+  }
+}

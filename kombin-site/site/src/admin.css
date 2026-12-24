@@ -1,0 +1,39 @@
+:root { --blue: #22272b; --blue-2: #22272b; --red: #c8102e; --muted: #62686d; --line: #d9dcdf; --bg: #f4f5f6; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 "Nunito Sans Variable", sans-serif; color: #22272b; }
+a { color: inherit; text-decoration: none; }
+button, input, textarea { font: inherit; }
+.logo { font-weight: 900; font-size: 30px; letter-spacing: -1.5px; line-height: 1; }
+/* Admin */
+body.admin { background: var(--bg); }
+.admin-head { display: flex; align-items: center; gap: 20px; padding: 16px 28px; background: #fff; border-bottom: 1px solid var(--line); }
+.admin-head > span { font-weight: 600; color: var(--muted); }
+.admin-head .back { margin-left: auto; color: var(--blue); font-weight: 600; }
+.admin-main { max-width: 1040px; margin: 28px auto; padding: 0 20px; display: grid; grid-template-columns: 1.5fr 1fr; gap: 20px; align-items: start; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 0; padding: 24px; }
+.panel h2 { font-size: 17px; margin: 0 0 14px; }
+.panel h2 + label { margin-top: 0; }
+.panel h2:not(:first-child) { margin-top: 26px; }
+.panel label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; margin-bottom: 14px; }
+.panel label small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.panel input, .panel textarea { border: 1px solid var(--line); border-radius: 0; padding: 10px 12px; font-weight: 400; outline: none; width: 100%; }
+.panel input:focus, .panel textarea:focus { border-color: var(--blue-2); }
+.panel button { background: var(--blue); color: #fff; border: 0; border-radius: 0; padding: 10px 18px; font-weight: 600; cursor: pointer; }
+.panel button.ghost { background: #fff; color: var(--red); border: 1px solid var(--line); }
+.row { display: flex; gap: 10px; }
+.status { margin: 14px 0 0; font-size: 14px; min-height: 20px; overflow-wrap: anywhere; }
+.status.ok { color: #047857; }
+.status.err { color: #b91c1c; }
+.panel details { margin-bottom: 16px; }
+.panel summary { cursor: pointer; font-weight: 600; color: var(--blue); }
+#create { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+#create p { margin: 0; font-size: 13px; color: var(--muted); }
+.panel h3 { font-size: 15px; margin: 0 0 8px; }
+.panel ol { padding-left: 18px; font-size: 14px; margin: 0 0 14px; }
+.note { font-size: 12px; color: var(--muted); background: #fffbeb; border: 1px solid #fde68a; border-radius: 0; padding: 10px; margin: 0; }
+
+@media (max-width: 860px) { .admin-main { grid-template-columns: 1fr; } }
+.cat { font-size: 14px; margin: 0 0 14px; }
+.cat a { text-decoration: underline; font-weight: 700; }
+.admin-head .trace { margin-left: auto; font-weight: 600; }
+.admin-head .trace + .back { margin-left: 0; }

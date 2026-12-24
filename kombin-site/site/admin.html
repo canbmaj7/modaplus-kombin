@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>modaplus — Asistan Admin Paneli</title>
+</head>
+<body class="admin">
+  <header class="admin-head">
+    <a class="logo" href="/">modaplus</a>
+    <span>Asistan Admin Paneli</span>
+    <a href="/" class="back">← Mağazaya dön</a>
+  </header>
+
+  <main class="admin-main">
+    <form id="cfg" class="panel">
+      <h2>Chatbot Bağlantısı</h2>
+      <label>Chatbot URL'si
+        <input id="url" required placeholder="http://localhost:3000/chat">
+        <small>Kendi sunucunuzun adresi ya da Langflow flow adresi (/flow/, /playground/, /run/, /a2a/).</small>
+      </label>
+      <label>API anahtarı (varsa)
+        <input id="key" type="password" autocomplete="off" placeholder="sk-…">
+        <small id="key-hint"></small>
+      </label>
+
+      <h2>Görünüm</h2>
+      <label>Asistan başlığı <input id="title"></label>
+      <label>Karşılama mesajı <textarea id="welcome" rows="3"></textarea></label>
+
+      <div class="row">
+        <button type="submit">Kaydet ve Test Et</button>
+        <button type="button" id="clear" class="ghost">Ayarları Sil</button>
+      </div>
+      <p id="status" class="status"></p>
+    </form>
+
+    <aside class="panel">
+      <details>
+        <summary>Langflow anahtarı oluştur</summary>
+        <form id="create">
+          <p>Önce soldaki URL'yi girin. Şifre saklanmaz.</p>
+          <input id="user" placeholder="Langflow kullanıcı adı" autocomplete="username" required>
+          <input id="pass" type="password" placeholder="Şifre" autocomplete="current-password" required>
+          <button>Anahtar oluştur</button>
+        </form>
+      </details>
+      <h3>Nasıl çalışır?</h3>
+      <ol>
+        <li>Chatbot sunucunuzu açın ve adresini soldaki alana yazın.</li>
+        <li>Sunucunuz anahtar istiyorsa ekleyin.</li>
+        <li>Kaydet ve Test Et: "Merhaba" mesajı gider, cevap gelirse mağazadaki "Asistana Sor" düğmesi chatbot'unuza bağlanır.</li>
+      </ol>
+      <p class="cat">İstek ve cevap biçimi: <b>docs/chatbot.md</b></p>
+      <p class="note">Ayarlar yalnızca bu tarayıcının localStorage'ında tutulur. Bu demo sayfasını herkese açık bir sunucuya koymayın: anahtar tarayıcıda görünür.</p>
+    </aside>
+  </main>
+
+  <script type="module" src="/src/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.db
+*.db-*
+
+# Ürün görselleri: etkinlik reposundan kopyalanır, buraya eklenmez
+*.webp

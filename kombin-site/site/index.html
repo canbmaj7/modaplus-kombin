@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>modaplus | Online Alışveriş</title>
+  <meta name="description" content="modaplus: kadın, erkek, çocuk giyim, ayakkabı ve aksesuar.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2322272b'/><text x='16' y='23' font-size='20' font-weight='900' text-anchor='middle' fill='white' font-family='sans-serif'>m</text></svg>">
+  <!-- Insider Web SDK kuyruğu: ins.js'ten önce tanımlı olmalı (bkz. insider/README.md) -->
+  <script>window.InsiderQueue = window.InsiderQueue || [];</script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-row">
+      <a class="logo" href="#/">modaplus</a>
+      <form class="search" id="search" role="search">
+        <input id="q" type="search" placeholder="Ara" aria-label="Ürün ara" autocomplete="off">
+        <button aria-label="Ara"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+      </form>
+      <nav class="account" aria-label="Hesap">
+        <a href="#/hesabim">Hesabım</a>
+        <a href="#/favoriler">Favorilerim (<span id="fav-count">0</span>)</a>
+        <a href="#/sepet">Sepetim (<span id="cart-count">0</span>)</a>
+      </nav>
+    </div>
+    <nav class="menu" id="menu" aria-label="Kategoriler"></nav>
+  </header>
+
+  <main id="view"></main>
+
+  <footer class="site-footer">
+    <div class="footer-cols" id="footer-cols"></div>
+    <p>modaplus, AI Weekend için hazırlanmış bir demo mağazasıdır. Fiyatlar örnektir, gerçek satış yapılmaz.</p>
+  </footer>
+
+  <div id="toast" role="status"></div>
+
+  <button id="chat-fab"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg><span>Asistana Sor</span></button>
+  <section id="chat" aria-label="Alışveriş asistanı" hidden>
+    <header>
+      <div><b id="chat-title"></b><small id="chat-status">Bağlı değil</small></div>
+      <button id="chat-reset">Yeni sohbet</button>
+      <button id="chat-close" aria-label="Kapat">✕</button>
+    </header>
+    <div id="log" aria-live="polite"></div>
+    <div class="chips" id="chips">
+      <button>Kışlık mont önerir misin?</button>
+      <button>750 TL altı erkek kazak</button>
+      <button>Siparişim nerede?</button>
+      <button>İade koşulları neler?</button>
+    </div>
+    <form id="send">
+      <textarea id="text" rows="1" placeholder="Mesajınızı yazın" aria-label="Mesaj" disabled></textarea>
+      <button disabled>Gönder</button>
+    </form>
+  </section>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

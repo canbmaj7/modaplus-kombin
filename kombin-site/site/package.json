@@ -1,0 +1,13 @@
+{
+  "name": "modaplus-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --open",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@fontsource-variable/nunito-sans": "^5.3.1",
+    "vite": "^8.4.0"
+  }
+}

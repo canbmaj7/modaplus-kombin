@@ -1,0 +1,1 @@
+var config = { siteCurrency: 'TRY' }; return Insider.utils.getDataFromIO('basket', 'currency') || Insider.utils.getDataFromIO('product', 'currency') || Insider.utils.getDataFromIO('transaction', 'currency') || config.siteCurrency;

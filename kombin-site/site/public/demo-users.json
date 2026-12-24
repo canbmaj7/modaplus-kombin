@@ -1,0 +1,86 @@
+[
+  {
+    "user_id": "u_1001",
+    "name": "Elif",
+    "surname": "Aydın",
+    "email": "elif.aydin@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1002",
+    "name": "Derya",
+    "surname": "Koçak",
+    "email": "derya.kocak@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1003",
+    "name": "Zeynep",
+    "surname": "Arslan",
+    "email": "zeynep.arslan@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1004",
+    "name": "Buse",
+    "surname": "Yıldırım",
+    "email": "buse.yildirim@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1005",
+    "name": "Selin",
+    "surname": "Karaca",
+    "email": "selin.karaca@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1006",
+    "name": "Ceren",
+    "surname": "Aksoy",
+    "email": "ceren.aksoy@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1007",
+    "name": "Murat",
+    "surname": "Şahin",
+    "email": "murat.sahin@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1008",
+    "name": "Kaan",
+    "surname": "Özdemir",
+    "email": "kaan.ozdemir@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1009",
+    "name": "Onur",
+    "surname": "Çetin",
+    "email": "onur.cetin@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1010",
+    "name": "Gamze",
+    "surname": "Polat",
+    "email": "gamze.polat@example.com",
+    "email_optin": false
+  },
+  {
+    "user_id": "u_1011",
+    "name": "Emre",
+    "surname": "Tunç",
+    "email": "emre.tunc@example.com",
+    "email_optin": true
+  },
+  {
+    "user_id": "u_1012",
+    "name": "Deniz",
+    "surname": "Yalçın",
+    "email": "deniz.yalcin@example.com",
+    "email_optin": true
+  }
+]
