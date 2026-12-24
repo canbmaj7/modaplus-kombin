@@ -1,7 +1,7 @@
 import { gecerliKod, istekCoz, kurus } from './llm.mjs';
 
 export const norm = s => String(s ?? '').toLocaleLowerCase('tr-TR').replaceAll('ı', 'i').normalize('NFD').replace(/\p{M}/gu, '');
-const renkler = ['siyah', 'beyaz', 'gri', 'kırmızı', 'lacivert', 'mavi', 'yeşil', 'bej', 'kahverengi', 'pembe', 'sarı', 'mor', 'turuncu', 'bordo', 'krem'];
+const renkler = ['siyah', 'beyaz', 'gri', 'kırmızı', 'lacivert', 'mavi', 'yeşil', 'bej', 'kahverengi', 'pembe', 'sarı', 'mor', 'turuncu', 'bordo', 'krem', 'gümüş', 'altın', 'haki', 'antrasit', 'turkuaz', 'lila', 'taba', 'fuşya'];
 const para = /(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\s*(?:tl\b|₺|lira)/u;
 const etiket = /\[\[[\s\S]*?(?:\]\]|$)/g;
 const hassas = /\S+@\S+|(?:\d[\s()-]*){10,}|https?:\/\/\S+|\b(?:sk-|Bearer\s+)\S+|\bu_\d+\b/iu;
@@ -13,7 +13,7 @@ function yerelNiyet(temiz, context) {
   if (!temiz || hassas.test(temiz)) return soru('Yalnızca istediğin parçayı ve varsa bütçeni yazabilir misin?');
   if (/^[\d\s.,]+$/.test(metin)) return soru('Bu sayı beden mi, bütçe mi? Örneğin “38 numara” veya “2.000 TL” yaz.');
 
-  const action = /daha ucuz|daha ekonomik|daha uygun fiyat|daha hesapli/.test(metin) ? 'cheaper' : /degistir|yerine/.test(metin) ? 'swap' : 'build';
+  const action = /ucuzlat|daha ucuz|daha ekonomik|daha uygun fiyat|daha hesapli/.test(metin) ? 'cheaper' : /degistir|yerine/.test(metin) ? 'swap' : 'build';
   let code = temiz.match(/\bMP\d{1,15}\b/i)?.[0].toUpperCase() ?? null;
   if (!code && /\bsepet/.test(metin)) {
     const cart = Array.isArray(context.cart) ? context.cart : [];

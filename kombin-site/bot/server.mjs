@@ -20,7 +20,10 @@ function birlestir(intent, context, last) {
   const code = intent.code ?? context.product ?? last?.code ?? null;
   if (last?.code && code !== last.code) last = null;
   const istek = { ...intent.istek };
-  for (const key of Object.keys(istek)) istek[key] ??= last?.istek[key] ?? null;
+  for (const key of Object.keys(istek)) {
+    // A previous target or its color is not a request about the next item.
+    if (key !== 'parca' && key !== 'renk') istek[key] ??= last?.istek[key] ?? null;
+  }
   return {
     ...intent, code, istek, previous: last?.result ?? null,
     budgetK: intent.budgetK ?? last?.budgetK ?? null,
@@ -74,8 +77,39 @@ async function eskiMotor(input, profile, kombin, sec) {
 }
 
 // Veri ve motor paketleri sunucuya ayrı enjekte edilir; test ürünü canlı yanıta girmez.
-export function createChatServer({ resolve, recommend, data = {}, kombin = {}, musteri = {}, llm, now = Date.now } = {}) {
+export function createChatServer({ resolve, recommend, findProducts, data = {}, kombin = {}, musteri = {}, llm, now = Date.now } = {}) {
   const sessions = new Map(), pending = new Set();
+  let readingImage = false;
+
+  // Image bytes stay out of chat sessions, model prompts and third-party adapters.
+  async function photo(req, send) {
+    if (!/^image\/(?:webp|jpeg|png)$/i.test(req.headers['content-type'] ?? '')) return send(415, { error: 'JPG, PNG veya WebP gerekli.' });
+    if (readingImage) return send(429, { error: 'Bir fotoğraf işleniyor. Biraz sonra tekrar dene.' });
+    const limit = 6 * 1024 * 1024;
+    if (Number(req.headers['content-length']) > limit) return send(413, { error: 'Fotoğraf en fazla 6 MB olabilir.' });
+    readingImage = true;
+    const timer = setTimeout(() => req.destroy(), 15000);
+    try {
+      let message;
+      try { message = decodeURIComponent(req.headers['x-kivrim-query'] ?? '').trim() || 'benzerini bul'; }
+      catch { return send(400, { error: 'Geçersiz arama.' }); }
+      if (message.length > 200) return send(400, { error: 'Arama çok uzun.' });
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        bytes += chunk.length;
+        if (bytes > limit) { req.resume(); return send(413, { error: 'Fotoğraf en fazla 6 MB olabilir.' }); }
+        chunks.push(chunk);
+      }
+      clearTimeout(timer);
+      if (!bytes) return send(400, { error: 'Fotoğraf boş.' });
+      const intent = await niyetCoz(message, async () => ({}));
+      if (!intent.istek) return send(200, { reply: intent.question ?? 'Fotoğraf için bir ürün türü yazabilir misin?' });
+      const result = await findProducts({ message, intent, image: Buffer.concat(chunks), context: {} }, data);
+      return send(200, { reply: result.text });
+    } catch { return send(200, { reply: 'Görsel arama sonucu doğrulanamadı. Tekrar deneyebilir misin?' }); }
+    finally { clearTimeout(timer); readingImage = false; }
+  }
   const legacy = !recommend && ['adaylar', 'kontrolEt', 'yedekKombin'].every(k => typeof kombin[k] === 'function');
   async function chat({ message, session_id, user_id, context = {} }) {
     const v2 = context.stylist_v === 2;
@@ -94,9 +128,18 @@ export function createChatServer({ resolve, recommend, data = {}, kombin = {}, m
       sessions.set(key, { session: session_id, code, istek, beden, budgetK, scope, exclude, result, expires: now() + ttl });
     }
 
+    const awaitingShoe = last?.code && !last.result && !last.beden && (!context.product || context.product === last.code);
+    if (awaitingShoe && /^\d{2}$/.test(message.trim())) message = `ayakkabı ${message.trim()}`;
     const intent = await niyetCoz(message, resolve, context);
     if (intent.action === 'hello') return yanit(v2, 'hello', 'Merhaba, ben Kıvrım. Bir parçayla başlayalım mı?');
     if (intent.action === 'clarify') return yanit(v2, 'clarify', intent.question);
+    const shoeAnswer = awaitingShoe && /^(?:ayakkabi\s*)?\d{2}(?:\s*numara)?[.!]?$/u.test(norm(message.trim()));
+    if (findProducts && !shoeAnswer) {
+      try {
+        const found = await findProducts({ message, intent, context }, data);
+        if (found) return yanit(v2, found.status, found.text);
+      } catch { return yanit(v2, 'error', 'Ürünlerin fiyatını ve stoğunu doğrulayamadım. Tekrar deneyebilir misin?'); }
+    }
     const input = birlestir(intent, context, last);
     if (['cheaper', 'swap'].includes(input.action) && !input.previous) {
       return yanit(v2, 'clarify', 'Önce bir kombin oluşturalım. Hangi parçayı sabit tutalım?');
@@ -120,7 +163,7 @@ export function createChatServer({ resolve, recommend, data = {}, kombin = {}, m
       : await recommend({ ...input, profile, cart: context.cart ?? [] }, data);
     if (result?.status === 'clarify') {
       if (!last?.result) kaydet(input, null);
-      return yanit(v2, 'clarify', 'Hangi parçayı hangi bedenle kombinleyelim?');
+      return yanit(v2, 'clarify', result.question ?? 'Hangi parçayı hangi bedenle kombinleyelim?');
     }
     if (result?.status === 'no_match') return yanit(v2, 'no_match', 'Bu koşullarda uygun bir kombin bulamadım. Bir koşulu değiştirmek ister misin?');
     if (result?.status !== 'ok') throw new Error('Motor yanıtı alınamadı');
@@ -138,12 +181,15 @@ export function createChatServer({ resolve, recommend, data = {}, kombin = {}, m
     if (origin && !origins.has(origin)) return send(403, { error: 'İzin verilmeyen kaynak.' });
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    if (!['/chat', '/'].includes(req.url.split('?')[0])) return send(404, { error: 'Adres bulunamadı.' });
+    const path = req.url.split('?')[0];
+    const isPhoto = findProducts && path === '/chat/image';
+    if (!isPhoto && !['/chat', '/'].includes(path)) return send(404, { error: 'Adres bulunamadı.' });
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' });
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kivrim-Query' });
       return res.end();
     }
     if (req.method !== 'POST') return send(405, { error: 'POST gerekli.' });
+    if (isPhoto) return photo(req, send);
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(415, { error: 'JSON gerekli.' });
     let body;
     try {
@@ -178,12 +224,22 @@ async function optional(name) {
 }
 
 if (import.meta.main) {
-  const port = Number(sunucuAyarlari().BOT_PORT ?? 3000);
+  const local = process.argv.includes('--local');
+  const port = local ? 3000 : Number(sunucuAyarlari().BOT_PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('BOT_PORT 1–65535 olmalı.');
   const [engine, data, kombin, musteri] = await Promise.all([
     optional('./engine/index.mjs'), optional('./data/index.mjs'), optional('./kombin.mjs'), optional('./musteri.mjs'),
   ]);
-  const server = createChatServer({ recommend: engine.recommend, data, kombin, musteri });
+  const { findProducts } = await optional('./engine/search.mjs');
+  // --local never loads .env, profile data or an external intent provider.
+  const options = { recommend: engine.recommend, findProducts, data, kombin, musteri };
+  if (local) {
+    const { createDataClient } = await import('./data/client.mjs');
+    const { search, byCodes } = createDataClient({ baseUrl: 'http://127.0.0.1:8080/api/v1', apiKey: '' });
+    options.data = { search, byCodes };
+    options.resolve = async () => ({});
+  }
+  const server = createChatServer(options);
   server.on('error', error => {
     console.error(error.code === 'EADDRINUSE' ? 'Bot portu kullanımda. BOT_PORT ile değiştir.' : 'Bot başlatılamadı.');
     process.exitCode = 1;
