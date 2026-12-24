@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -10,11 +10,16 @@ import { visualSearch } from './visual-search.mjs';
 const local = new URL('../../../../.kivrim-fashionclip-local/', import.meta.url);
 const python = fileURLToPath(new URL('.venv/bin/python', local));
 const ontology = new URL('./ontology/ontology.sqlite', import.meta.url);
-const index = new URL('output/embeddings.sqlite', local);
+const index = process.env.KIVRIM_EMBEDDINGS || new URL('output/embeddings.sqlite', local);
 const shirt = new URL('../../site/public/urunler/10025.webp', import.meta.url);
 const code = 'MP10025';
 const missingIndex = !existsSync(ontology) || !existsSync(index);
-const missingModel = missingIndex || ![python, shirt, new URL('model/model.safetensors', local)].every(existsSync);
+const pillow = existsSync(python) && spawnSync(python, ['-I', '-B', '-c', 'from PIL import Image'],
+  { env: {}, timeout: 5000 }).status === 0;
+const missingModel = missingIndex || !pillow || ![shirt, new URL('model/model.safetensors', local)].every(existsSync);
+if (process.env.KIVRIM_REQUIRE_VISION === '1') {
+  assert.ok(!missingIndex && !missingModel, 'Görsel test için model, indeks, Pillow ve örnek görsel gerekli.');
+}
 
 // Generate upload variants in memory only, without invoking the retrieval decoder.
 function fixture(body, input) {
@@ -53,7 +58,7 @@ test('reject invalid buffers before launching the encoder', async () => {
   }
 });
 
-test('invalid, truncated, animated and oversized images fail before inference', { skip: !existsSync(python) }, async () => {
+test('invalid, truncated, animated and oversized images fail before inference', { skip: !pillow && 'Yerel Python ortamında Pillow yok' }, async () => {
   const animated = fixture(`Image.new('RGB', (2,2)).save(sys.stdout.buffer, 'PNG', save_all=True,
     append_images=[Image.new('RGB', (2,2), 'red')])`);
   const oversized = fixture(`Image.new('1', (4096,4096)).save(sys.stdout.buffer, 'PNG')`);

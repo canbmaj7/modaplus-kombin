@@ -108,6 +108,13 @@ test('60 candidate query plus cheapest 12 when more remain, with merging',async(
   assert.equal(calls[1].url.searchParams.get('limit'),'12');
   await client.search({types:['Ayakkabı']});assert.equal(calls.length,2);
 });
+test('min price and descending order are sent, cached separately and rechecked',async()=>{
+  const {client,calls}=create(()=>res(page([product(1),product(2,'Bej',{price:1199.99})])));
+  assert.equal((await client.search()).length,2);
+  assert.deepEqual((await client.search({minK:120000,priceDesc:true})).map(p=>p.groupcode),[code(1)]);
+  assert.match(filters(calls[1]),/\[price\]\[>=\]\[1200\.00\]/);
+  assert.equal(calls[1].url.searchParams.get('sort'),'price:desc');
+});
 test('zero budget is real; zero-priced item is accepted, all nonzero items rejected',async()=>{
   const {client,calls}=create(()=>res(page([product(2),product(4,'Beyaz',{price:0})])));
   assert.deepEqual((await client.search({maxK:0})).map(p=>p.groupcode),[code(4)]);

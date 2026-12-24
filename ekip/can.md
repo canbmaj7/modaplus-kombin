@@ -9,3 +9,5 @@
 - 17.16: feat/data ve work/modaplus-kombin birleştirildi. Elbise pilotu + genel stilist, maskot, mobil değişim ve masaüstü sepeti doğrulandı. Yerel kurulumda bot/engine/README.md içindeki iki SQLite dizini üretilmeli.
 - 17.16: 189 geçti, 2 başarısız (sabit ayakkabı kodu ve API 1 sn eşiği), 4 görsel test yerel FashionCLIP olmadığı için atlandı. Vite derlemesi geçti.
 - 17.28: fix/chat-api-regressions üzerinde ayakkabı değişimi katalogla doğrulanıyor, olay sayımı yalnız gereken alanları okuyor. 1 sn eşiği korundu; 192 geçti, 0 başarısız, 4 görsel test atlandı.
+- 17.55: work/modaplus-kombin güncellemeleri mevcut Modi stil oturumuyla birleşti. Mobilde kart, beden, tek değişim, sepet ve dolap; ayrıca üretim derlemesi geçti.
+- 17.55: Yerel Python paketleri kuruldu; bozuk/animasyonlu/büyük dosya testi geçti. Tam FashionCLIP ağırlığı ve katalog indeksi arka planda; gerçek model gerektiren testler bekliyor.

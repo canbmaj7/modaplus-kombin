@@ -4,7 +4,7 @@ import { createAski } from "./aski.js";
 import { collectContext, contextLine, parseReply, parseStil, ruhSec } from "./asistan.js";
 import { customBot } from "./baglanti.js";
 import { loadConfig } from "./config.js";
-import { createKivrim, storeBot, acceptsPhoto, sendPhoto, bindPhotos } from "./kivrim.js";
+import { createKivrim, storeBot, shoppingBot, acceptsPhoto, sendShopping, bindPhotos, shoppingCards, canAdd } from "./kivrim.js";
 import { couponCode, money } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -60,7 +60,14 @@ export function startChat(products) {
     return true;
   }
   const toEnd = () => ($("log").scrollTop = $("log").scrollHeight);
-  const setEnabled = (on) => { $("text").disabled = !on; $("send").querySelector("button").disabled = !on; };
+  const local = () => acceptsPhoto(bot, location.origin);
+  const submit = $("send").querySelector("button");
+  const photos = bindPhotos($("chat"), $("text"), () => !busy && local(), error => addMessage("bot error", error));
+  const setEnabled = on => {
+    $("text").disabled = submit.disabled = !on;
+    photos.update(local());
+  };
+  let request, stylist = false;
 
   function addMessage(who, text) {
     const el = document.createElement("div");
@@ -112,6 +119,11 @@ export function startChat(products) {
   }
 
   function newChat() {
+    request?.abort();
+    busy = stylist = false;
+    photos.clear();
+    $("text").value = "";
+    setEnabled(!!bot);
     sessionId = crypto.randomUUID();
     $("log").replaceChildren();
     askiyiKur();
@@ -133,7 +145,7 @@ export function startChat(products) {
     }
     try {
       setStatus("Bağlanıyor…");
-      bot = customBot(cfg.url);
+      bot = await shoppingBot(customBot(cfg.url), location.origin);
       if (!bot) { const target = parseBotUrl(cfg.url); bot = { ...target, ...(await detectMode(target, cfg.apiKey)) }; }
       setStatus("Çevrimiçi");
       sorulariKur();
@@ -145,12 +157,35 @@ export function startChat(products) {
     }
   }
 
-  const pickPhoto = bindPhotos($("chat"), $("text"), () => !busy && acceptsPhoto(bot, location.origin),
-    (text, photo) => ask(text, text, photo));
+  function showShopping(answer, reply) {
+    const cards = Array.isArray(answer.cards) ? answer.cards : [];
+    const items = cards.filter(c => c?.role === 'item');
+    const anchor = cards.find(c => c?.role === 'anchor')?.code;
+    const changed = items.find(c => c.changed)?.code;
+    reply.textContent = answer.reply;
+    kivrim.ruh(...ruhSec({ status: answer.status, changed }, []));
+    if (answer.status === 'ok' && items.length && items.every(c => canAdd(c, byCode.get(c.code)))) {
+      sabit = byCode.has(anchor) ? anchor : null;
+      aski.kombin({ ana: sabit, parcalar: items.map(({ code, size }) => ({ code, size })), degisen: changed });
+      soz(changed ? 'Yeni önerim askıda.' : 'Kombinin askıda.');
+    } else {
+      soz(answer.status === 'clarify' ? 'Bir şey daha sorayım.' : 'Cevabım yanda.');
+    }
+    shoppingCards($("log"), answer, byCode, money, (text, code) => {
+      const p = byCode.get(code);
+      ask(text, p ? `${text}: ${p.name}` : text, null, code);
+    }, kapat);
+  }
 
   // shown: müşterinin balonunda görünen metin; bota text gider.
-  async function ask(text, shown = text, photo = null) {
-    if ((!text && !photo) || !bot || busy || (!photo && pickPhoto(text))) return;
+  async function ask(text, shown = text, photo = null, selectedCode = null) {
+    if ((!text && !photo) || !bot || busy || (!photo && photos.pick(text))) return;
+    const session = sessionId;
+    if (photo) photos.clear();
+    if (photo || selectedCode || /arıyorum|göster|benzerini|fotoğraf|ürün bul/i.test(text)) stylist = false;
+    else if (/dolab|gardırop|bende|elbisem var|geri al|iki (seçenek|kombin)|renk tercihlerim|ile ne yakışır/i.test(text)) stylist = true;
+    // İki protokolün oturumları ayrıdır; arama ve stil akışları birbirini silmez.
+    const turnSession = local() && stylist ? `${session}-stil` : session;
     busy = true;
     setEnabled(false);
     $("chips").hidden = true;
@@ -162,15 +197,33 @@ export function startChat(products) {
     soz("Yanına ne yakışır, bakıyorum…");
     try {
       const ctx = context();
-      if (bot.mode === "custom") ctx.stylist_v = 2; // cevabın sonuna durum işareti ister
-      // Kendi sunucunuza bilgi ayrı alanda gider; Langflow tek metin aldığı için mesaja eklenir.
-      const message = bot.mode === "custom" ? text : text + contextLine(ctx, byCode, 500 - text.length);
-      const answer = photo ? await sendPhoto(bot, photo, text) : await send(bot, cfg.apiKey, message, sessionId, (t) => {
-        reply.classList.remove("typing");
-        reply.textContent = parseReply(t, byCode).text;
-        toEnd();
-      }, ctx);
-      setStatus("Çevrimiçi");
+      let answer;
+      if (local() && !stylist) {
+        const product = byCode.get($("add")?.dataset.code ?? ctx.product);
+        if (product) {
+          ctx.product = product.code;
+          const size = product.sizes.length === 1 ? product.sizes[0] : document.querySelector('#sizes .on')?.dataset.size;
+          if (product.sizes.includes(size) && !product.soldOut.includes(size)) ctx.product_size = size;
+        }
+        if (selectedCode) ctx.selected_code = selectedCode;
+        request = new AbortController();
+        const result = await sendShopping(bot, text, session, ctx, photo, request.signal);
+        if (session !== sessionId) return;
+        setStatus("Çevrimiçi");
+        if (result.status || Array.isArray(result.cards)) return showShopping(result, reply);
+        answer = result.reply;
+      } else {
+        if (bot.mode === "custom") ctx.stylist_v = 2;
+        const message = bot.mode === "custom" ? text : text + contextLine(ctx, byCode, 500 - text.length);
+        answer = await send(bot, cfg.apiKey, message, turnSession, t => {
+          if (session !== sessionId) return;
+          reply.classList.remove("typing");
+          reply.textContent = parseReply(t, byCode).text;
+          toEnd();
+        }, ctx);
+        if (session !== sessionId) return;
+        setStatus("Çevrimiçi");
+      }
       const { text: metin, actions } = parseReply(answer, byCode), stil = parseStil(answer);
       reply.textContent = adlandir(metin) || (actions.length ? "İsterseniz aşağıdan devam edebilirsiniz." : "(boş yanıt)");
       kivrim.ruh(...ruhSec(stil, actions));
@@ -182,16 +235,22 @@ export function startChat(products) {
       }
       toEnd();
     } catch (err) {
+      if (session !== sessionId) return;
       reply.classList.add("error");
       reply.textContent = err.message;
       setStatus("Bağlantı hatası");
       kivrim.ruh("alma", 3000);
       soz("Bağlantı koptu, tekrar dener misin?");
+    } finally {
+      if (session === sessionId) {
+        reply.classList.remove("typing");
+        busy = false;
+        request = null;
+        setEnabled(true);
+        toEnd();
+        if (!$("chat").hidden) odaklan();
+      }
     }
-    reply.classList.remove("typing");
-    busy = false;
-    setEnabled(true);
-    odaklan();
   }
 
   // Dokunmatikte klavye kendiliğinden açılıp askılığı kapatmasın.
@@ -255,13 +314,22 @@ export function startChat(products) {
   addEventListener("hashchange", () => { kapat(); setTimeout(balonuKur, 50); });
   setTimeout(balonuKur, 50);
   (window.requestIdleCallback ?? setTimeout)(() => kivrim.yukle(), { timeout: 2500 });
-  $("chat-reset").onclick = () => { if (busy || connecting) return; if (bot) newChat(); else open(); };
-  $("send").addEventListener("submit", (e) => { e.preventDefault(); ask($("text").value.trim()); });
+  $("chat-reset").onclick = () => { if (connecting) return; if (bot) newChat(); else open(); };
+  $("send").addEventListener("submit", e => { e.preventDefault(); const text = $("text").value.trim(); ask(text, text, photos.file); });
   $("text").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("send").requestSubmit(); }
   });
   // Ürün metnindeki fiyat bütçe sanılmasın.
   addEventListener("ask-assistant", async (e) => { await open(); ask(bot?.mode === "custom" ? e.detail.replace(/, [\d.,]+ TL\)/, ")") : e.detail); });
   // Admin panelinde (başka sekmede) ayar değişirse bir sonraki açılışta yeniden bağlan.
-  addEventListener("storage", (e) => { if (e.key === "shop-bot-config" && !busy) { bot = null; if (!$("chat").hidden) open(); } });
+  document.addEventListener("click", e => { if (e.target.closest("#logout, [data-user]")) newChat(); });
+  document.addEventListener("submit", e => { if (e.target.id === "login") newChat(); });
+  addEventListener("storage", e => {
+    if (e.key === "shop-user") newChat();
+    if (e.key === "shop-bot-config" || e.key === null) {
+      bot = null;
+      newChat();
+      if (!$("chat").hidden) open();
+    }
+  });
 }

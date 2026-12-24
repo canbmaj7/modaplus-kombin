@@ -278,14 +278,15 @@ export function createDataClient({
     finally { invalidateSearches(); }
   }
 
-  async function search({ q = null, types = [], groups = [], size = null, maxK = null, exclude = [] } = {}) {
+  async function search({ q = null, types = [], groups = [], size = null, minK = null, maxK = null, priceDesc = false, exclude = [] } = {}) {
     const t = strings(types, 'ürün tipi');
     const g = strings(groups, 'hedef grup', s => typeof s === 'string' && GROUPS.has(s));
     const x = strings(exclude, 'hariç ürün kodu', isCode);
     need(q === null || (typeof q === 'string' && q.trim().length > 0 && q.length <= 200 && !/[\x00-\x1f\x7f]/.test(q)), 'Geçersiz ürün araması.');
     need(size === null || safeField(size), 'Geçersiz beden.');
     need(maxK === null || (Number.isSafeInteger(maxK) && maxK >= 0), 'Bütçe kuruş olarak negatif olmayan tam sayı olmalı.');
-    const key = JSON.stringify([q,t,g,size,maxK,x]);
+    need(minK === null || (Number.isSafeInteger(minK) && minK >= 0), 'Geçersiz fiyat alt sınırı.');
+    const key = JSON.stringify([q,t,g,size,minK,maxK,priceDesc,x]);
     const cached = searches.get(key);
     if (cached !== undefined) return cached;
     const generation = searchGeneration;
@@ -293,15 +294,16 @@ export function createDataClient({
     if (t.length) predicates.push(filter('product_type','=',t));
     if (g.length) predicates.push(filter('gender','=',g));
     if (size !== null) predicates.push(filter('size_in_stock','=',[size.trim()]));
+    if (minK !== null) predicates.push(filter('price','>=',[(minK / 100).toFixed(2)]));
     if (maxK !== null) predicates.push(filter('price','<=',[(maxK / 100).toFixed(2)]));
     if (x.length) predicates.push(filter('groupcode','!=',x));
     const query = { filter: predicates.join('*'), ...(q !== null ? {q:q.trim()} : {}) };
     const fetchPage = async (limit, sort) => pageOf(await call('/catalog/products', {
       query: { ...query, limit, ...(sort ? {sort} : {}) },
     }), limit);
-    const first = await fetchPage(60);
+    const first = await fetchPage(60, priceDesc ? 'price:desc' : undefined);
     const candidates = [...first.products];
-    if (first.total > first.products.length) {
+    if (!priceDesc && first.total > first.products.length) {
       const cheap = await fetchPage(12, 'price:asc');
       candidates.push(...cheap.products);
     }
@@ -312,6 +314,7 @@ export function createDataClient({
       if (seen.has(p.groupcode) || excluded.has(p.groupcode) || !p.in_stock) continue;
       if (t.length && !typesNorm.has(norm(p.product_type))) continue;
       if (g.length && !groupsNorm.has(norm(p.gender))) continue;
+      if (minK !== null && priceK(p.price) < minK) continue;
       if (maxK !== null && priceK(p.price) > maxK) continue;
       if (!p.sizes.some(s => s.in_stock && (size === null || s.size === size.trim()))) continue;
       seen.add(p.groupcode);

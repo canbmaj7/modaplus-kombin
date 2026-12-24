@@ -3,11 +3,24 @@ import { aliasKey as norm, slots, lexicalAliases } from './taxonomy/definitions.
 // Longest match first: 'kot pantolon' is Jean, not Pantolon.
 const names = [
   ...slots.flatMap(([, , types]) => types.map(type => [type, type])), ...lexicalAliases,
+  ['Takım Elbise', 'damatlık'], ['Takım Elbise', 'takım'], ['Ayakkabı', 'sneaker'],
   ['Tişört', 't shirt'], ['Mont & Palto', 'mont'], ['Mont & Palto', 'palto'], ['Mont & Palto', 'kaban'],
   ['Sandalet & Terlik', 'sandalet'], ['Sandalet & Terlik', 'terlik'], ['Güneş Gözlüğü', 'gözlük'],
   ['Şal & Fular', 'şal'], ['Şal & Fular', 'fular'],
 ].sort((a, b) => b[1].length - a[1].length).map(([type, name]) =>
-  [type, new RegExp(`\\b${norm(name)}(?:ler|lar|leri|lari|u|i|yi|yu)?\\b`)]);
+  [type, new RegExp(`\\b${norm(name)}(?:ler|lar|leri|lari|u|i|yi|yu|a|e|ya|ye|im|um|la|le|yla|yle|nin|nun|in|un)?\\b`)]);
+
+// Keep mention order, ignoring shorter aliases contained in an already matched type.
+export const slotOf = type => slots.find(([, , types]) => types.includes(type))?.[0];
+export function mentions(text) {
+  const found = [];
+  for (const [type, pattern] of names) {
+    const hit = pattern.exec(text);
+    if (!hit || found.some(m => m.type === type || (m.start <= hit.index && hit.index < m.end))) continue;
+    found.push({ type, slot: slotOf(type), start: hit.index, end: hit.index + hit[0].length });
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
 const groupNames = { bayan: 'kadin', bay: 'erkek' };
 const filler = /\b(?:ben|bana|bir|bi|icin|ve|olan|olabilir|olsun|renkli|renkte|renk|gibi|ariyorum|arayisindayim|bakiyorum|istiyorum|lazim|goster\w*|bul\w*|oner\w*|misin\w*|var|mi|mu|lutfen|tane|uygun|en|fazla|maksimum|max|alti\w*|gecmesin|kadar|butce\w*|beden\w*|numara\w*|kendime|model\w*|urun\w*|secenek\w*|fiyat\w*|ucuz|gunluk|rahat|biraz|giymek|hediye|ofis\w*|davet\w*)\b/g;
 const currency = /\d[\d.,]*\s*(?:tl\b|₺|lira)/g;
@@ -49,12 +62,20 @@ function eligible(p, r) {
   return validCode(p.groupcode) && p.in_stock === true && (!r.type || p.product_type === r.type) &&
     (!r.group || p.gender === r.group) && (!r.color || norm(p.color) === r.color) && !r.exclude.includes(norm(p.color)) &&
     Number.isFinite(p.price) && p.price >= 0 && (r.maxK == null || Math.round(p.price * 100) <= r.maxK) &&
+    (r.minK == null || Math.round(p.price * 100) >= r.minK) &&
     p.sizes.some(v => v.in_stock === true && (!r.size || v.size === r.size) && (v.stock_count == null || v.stock_count > 0));
 }
 
-// Only verified identifiers reach the store. Its existing chat renderer builds the cards.
-export async function findProducts({ message, intent, context, image }, data, rank) {
-  const r = productRequest(message, intent, context, image);
+export function productCard(p, size = null) {
+  if (!p || !eligible(p, { size, exclude: [] }) || (p.currency && p.currency !== 'TRY') ||
+      !Number.isSafeInteger(Math.round(p.price * 100)) || Math.round(p.price * 100) / 100 !== p.price) return null;
+  return { code: p.groupcode, name: p.name ?? p.product_type, type: p.product_type, group: p.gender,
+    color: p.color, size, priceK: Math.round(p.price * 100), role: 'option' };
+}
+
+// A structured filter comes from the dialogue planner, never directly from HTTP.
+export async function findProducts({ message, intent, context, image, filters }, data, rank) {
+  const r = filters ?? productRequest(message, intent, context, image);
   if (!r || r.status) return r;
   const visual = !!(r.image || r.code);
   const none = { status: 'no_match', text: 'Bu koşullarda stokta ürün bulamadım. Bedeni, rengi veya bütçeyi değiştirebilirsin.' };
@@ -77,14 +98,19 @@ export async function findProducts({ message, intent, context, image }, data, ra
       return { status: 'error', text: 'Görsel arama şu anda kullanılamıyor. Ürünü tarif ederek de arayabilirsin.' };
     }
   } else {
-    const rows = await data.search({ q: r.q, types: r.type ? [r.type] : [], groups: r.group ? [r.group] : [], size: r.size, maxK: r.maxK });
-    codes = rows.filter(p => eligible(p, r)).map(p => p.groupcode);
+    const rows = await data.search({ q: r.q, types: r.type ? [r.type] : [], groups: r.group ? [r.group] : r.groups ?? [],
+      size: r.size, minK: r.minK, maxK: r.maxK, priceDesc: r.priceDesc });
+    codes = rows.filter(p => eligible(p, r) && !r.skip?.includes(p.groupcode)).map(p => p.groupcode);
   }
   codes = [...new Set(codes)].filter(code => validCode(code) && code !== r.code).slice(0, 40);
   if (!codes.length) return none;
   const fresh = new Map((await data.byCodes(codes, { fresh: true })).map(p => [p.groupcode, p]));
-  const matches = codes.filter(code => fresh.has(code) && eligible(fresh.get(code), r)).slice(0, 4);
-  if (!matches.length) return none;
+  const cards = codes.filter(code => fresh.has(code) && eligible(fresh.get(code), r) &&
+      (!r.groups || r.groups.includes(fresh.get(code).gender)) && !r.skip?.includes(code))
+    .map(code => productCard(fresh.get(code), r.size)).filter(Boolean).slice(0, 4);
+  if (!cards.length) return none;
   const title = visual ? 'Görsel olarak benzer' : 'Aramana uygun';
-  return { status: 'ok', text: `${title} ${matches.length} ürün buldum${r.size ? ` (${r.size} beden stokta)` : ''}: ${matches.join(', ')}.` };
+  const summary = `${title} ${cards.length} ürün buldum${r.size ? ` (${r.size} beden stokta)` : ''}`;
+  // Old widgets discover cards from the text; the shopping client never sees those codes in prose.
+  return { status: 'ok', cards, text: filters ? `${summary}.` : `${summary}: ${cards.map(c => c.code).join(', ')}.` };
 }

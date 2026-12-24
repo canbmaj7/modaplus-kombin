@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kıvrım · Kombin stüdyosu</title>
+  <link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar"><div class="brand">Kıvrım<span>.</span></div><span class="tag">MODAPLUS &nbsp; / &nbsp; STÜDYO</span><span id="catalog">Katalog yükleniyor…</span></div></header>
+  <main class="wrap">
+    <h1>Bir elbise, <em>iki tamamlayıcı.</em></h1>
+    <div class="layout">
+      <form id="settings">
+        <button id="toggle" type="button" aria-controls="choices" aria-expanded="false">Seçimleri düzenle</button>
+        <fieldset id="choices" disabled>
+        <legend>Seçimlerin</legend>
+        <label>Elbise<select name="code" required></select></label>
+        <div class="row"><label>Elbise bedeni<select name="size" required></select></label>
+          <label>Ayakkabı no.<select name="shoe"><option>36</option><option>37</option><option selected>38</option><option>39</option><option>40</option><option>41</option></select></label></div>
+        <div class="row"><label>Ortam<select name="occasion"><option value="ofis">Ofis</option><option value="günlük">Günlük</option><option value="davet">Davet</option><option value="spor">Spor</option></select></label>
+        <label>Hariç tut<select name="exclude"><option value="">Renk yok</option><option selected>Siyah</option><option>Beyaz</option><option>Gri</option><option>Lacivert</option><option>Gümüş</option><option>Altın</option><option>Pembe</option><option>Kırmızı</option><option>Bej</option></select></label></div>
+        <label>Bütçe kapsamı<select name="scope"><option value="extra">Ek parçalar</option><option value="all">Elbise dahil</option></select></label>
+        <label>Üst sınır (TL)<input name="amount" inputmode="decimal" value="2000" required autocomplete="off" pattern="[0-9]{1,7}([.,][0-9]{1,2})?" title="Örnek: 2000 veya 1999,99"></label>
+        <button class="primary" type="submit">Kombini oluştur <span aria-hidden="true">→</span></button>
+      </fieldset></form>
+      <section aria-label="Kombin sonucu">
+        <div id="status" role="status">Fiyat ve bedenler kontrol ediliyor…</div>
+        <div id="cards"><div class="placeholder"></div><div class="placeholder"></div><div class="placeholder"></div></div>
+        <div id="totals" hidden></div>
+        <p id="detail"></p>
+      </section>
+    </div>
+    <footer><span id="vision"></span><span>Yerel katalog · Stok rezervasyonu veya sepet işlemi yapılmaz.</span></footer>
+  </main>
+  <template id="card"><article><div class="photo"><img alt=""><span class="label"></span></div>
+    <h2></h2><p></p><strong></strong><div class="actions"><button data-intent="swap">Benzerini bul</button><button data-intent="cheaper">Daha ucuz</button></div></article></template>
+</body></html>
