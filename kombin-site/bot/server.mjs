@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { niyetCoz, norm } from './intent.mjs';
-import { gecerliKod, kurus, stokluBedenler, sunucuAyarlari, urunKodu } from './llm.mjs';
+import { gecerliBeden, gecerliKod, kurus, stokluBedenler, sunucuAyarlari, urunKodu } from './llm.mjs';
 import { kombinYaniti, netlestir, yanit } from './reply.mjs';
+import { shoppingTurn } from './shopping.mjs';
 export { istegiAyir } from './intent.mjs';
 
 const origins = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
@@ -13,6 +14,8 @@ function gecerli({ message, session_id, user_id, context } = {}) {
     kimlik(session_id) && (user_id == null || (typeof user_id === 'string' && /^u_\d{1,16}$/.test(user_id))) &&
     (context === undefined || (context && typeof context === 'object' && !Array.isArray(context) &&
       (context.product == null || (typeof context.product === 'string' && /^MP\d{1,15}$/.test(context.product))) &&
+      (context.selected_code == null || gecerliKod(context.selected_code)) &&
+      (context.product_size == null || gecerliBeden(context.product_size)) &&
       (context.cart === undefined || Array.isArray(context.cart))));
 }
 
@@ -77,7 +80,7 @@ async function eskiMotor(input, profile, kombin, sec) {
 }
 
 // Veri ve motor paketleri sunucuya ayrı enjekte edilir; test ürünü canlı yanıta girmez.
-export function createChatServer({ resolve, recommend, findProducts, data = {}, kombin = {}, musteri = {}, llm, now = Date.now } = {}) {
+export function createChatServer({ resolve, recommend, findProducts, visualSearch, data = {}, kombin = {}, musteri = {}, llm, now = Date.now } = {}) {
   const sessions = new Map(), pending = new Set();
   let readingImage = false;
 
@@ -103,6 +106,12 @@ export function createChatServer({ resolve, recommend, findProducts, data = {}, 
       }
       clearTimeout(timer);
       if (!bytes) return send(400, { error: 'Fotoğraf boş.' });
+      if (req.headers['x-kivrim-shopping'] === '1') {
+        const body = { message, session_id: req.headers['x-kivrim-session'], user_id: req.headers['x-kivrim-user'],
+          context: { shopping_v: 1 } };
+        if (!gecerli(body)) return send(400, { error: 'Geçersiz sohbet isteği.' });
+        return await dispatch(body, send, Buffer.concat(chunks));
+      }
       const intent = await niyetCoz(message, async () => ({}));
       if (!intent.istek) return send(200, { reply: intent.question ?? 'Fotoğraf için bir ürün türü yazabilir misin?' });
       const result = await findProducts({ message, intent, image: Buffer.concat(chunks), context: {} }, data);
@@ -111,21 +120,30 @@ export function createChatServer({ resolve, recommend, findProducts, data = {}, 
     finally { clearTimeout(timer); readingImage = false; }
   }
   const legacy = !recommend && ['adaylar', 'kontrolEt', 'yedekKombin'].every(k => typeof kombin[k] === 'function');
-  async function chat({ message, session_id, user_id, context = {} }) {
+  async function chat({ message, session_id, user_id, context = {} }, image) {
     const v2 = context.stylist_v === 2;
+    const shopping = context.shopping_v === 1;
     const izin = v2 && context.personalize === true && !!user_id;
-    const key = JSON.stringify([session_id, user_id ?? null, izin]);
+    const key = JSON.stringify([session_id, user_id ?? null, izin, shopping]);
     const time = now();
     for (const [id, state] of sessions) {
       if (state.expires <= time || (state.session === session_id && id !== key)) sessions.delete(id);
     }
     const last = sessions.get(key);
-    function kaydet(input, result) {
-      if (!key || sessions.get(key) !== last) return;
+    function save(fields) {
+      if (sessions.get(key) !== last) return;
       sessions.delete(key);
       if (sessions.size >= 100) sessions.delete(sessions.keys().next().value);
-      const { code, istek, beden, budgetK, scope, exclude } = input;
-      sessions.set(key, { session: session_id, code, istek, beden, budgetK, scope, exclude, result, expires: now() + ttl });
+      sessions.set(key, { session: session_id, ...fields, expires: now() + ttl });
+    }
+    if (shopping) {
+      const { state, response } = await shoppingTurn(last?.shopping, { message, context, image },
+        { data, resolve, recommend, findProducts, visualSearch });
+      if (response.status !== 'error') save({ shopping: state });
+      return response;
+    }
+    function kaydet({ code, istek, beden, budgetK, scope, exclude }, result) {
+      save({ code, istek, beden, budgetK, scope, exclude, result });
     }
 
     const awaitingShoe = last?.code && !last.result && !last.beden && (!context.product || context.product === last.code);
@@ -182,10 +200,13 @@ export function createChatServer({ resolve, recommend, findProducts, data = {}, 
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     const path = req.url.split('?')[0];
+    if (path === '/chat/capabilities' && req.method === 'GET' && findProducts && recommend) {
+      return send(200, { service: 'kivrim', shopping_v: 1 });
+    }
     const isPhoto = findProducts && path === '/chat/image';
     if (!isPhoto && !['/chat', '/'].includes(path)) return send(404, { error: 'Adres bulunamadı.' });
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kivrim-Query' });
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kivrim-Query, X-Kivrim-Shopping, X-Kivrim-Session, X-Kivrim-User' });
       return res.end();
     }
     if (req.method !== 'POST') return send(405, { error: 'POST gerekli.' });
@@ -203,15 +224,20 @@ export function createChatServer({ resolve, recommend, findProducts, data = {}, 
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (!body || !gecerli(body)) return send(400, { error: 'Geçersiz sohbet isteği.' });
     } catch { return send(400, { error: 'Geçersiz JSON.' }); }
-    const v2 = body.context?.stylist_v === 2;
+    return dispatch(body, send);
+  });
+
+  async function dispatch(body, send, image) {
+    const error = reply => body.context?.shopping_v === 1 ? { reply, cards: [], status: 'error' }
+      : yanit(body.context?.stylist_v === 2, 'error', reply);
     if (pending.size >= 24 || pending.has(body.session_id)) {
-      return send(200, yanit(v2, 'error', 'Bir istek işleniyor. Biraz sonra tekrar dene.'));
+      return send(200, error('Bir istek işleniyor. Biraz sonra tekrar dene.'));
     }
     pending.add(body.session_id);
-    try { send(200, await chat(body)); }
-    catch { send(200, yanit(v2, 'error', 'Şu an kombini doğrulayamıyorum. Tekrar deneyebilir misin?')); }
+    try { send(200, await chat(body, image)); }
+    catch { send(200, error('Şu an kombini doğrulayamıyorum. Tekrar deneyebilir misin?')); }
     finally { pending.delete(body.session_id); }
-  });
+  }
 }
 
 async function optional(name) {
@@ -225,7 +251,8 @@ async function optional(name) {
 
 if (import.meta.main) {
   const local = process.argv.includes('--local');
-  const port = local ? 3000 : Number(sunucuAyarlari().BOT_PORT ?? 3000);
+  const port = local ? Number(process.argv.find(arg => arg.startsWith('--port='))?.slice(7) ?? 3000)
+    : Number(sunucuAyarlari().BOT_PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('BOT_PORT 1–65535 olmalı.');
   const [engine, data, kombin, musteri] = await Promise.all([
     optional('./engine/index.mjs'), optional('./data/index.mjs'), optional('./kombin.mjs'), optional('./musteri.mjs'),
