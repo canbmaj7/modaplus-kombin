@@ -2,6 +2,7 @@
 import { parseBotUrl, detectMode, send, shopApi } from "./api.js";
 import { collectContext, contextLine, parseReply } from "./asistan.js";
 import { customBot } from "./baglanti.js";
+import { storeBot, acceptsPhoto, sendPhoto, bindPhotos } from "./kivrim.js";
 import { loadConfig } from "./config.js";
 import { couponCode, money } from "./store.js";
 
@@ -69,7 +70,7 @@ export function startChat(products) {
   }
 
   async function connect() {
-    cfg = loadConfig();
+    cfg = storeBot(loadConfig(), location.origin);
     bot = null;
     setEnabled(false);
     $("chat-title").textContent = cfg.title;
@@ -92,19 +93,21 @@ export function startChat(products) {
     }
   }
 
-  async function ask(text) {
-    if (!text || !bot || busy) return;
+  const pickPhoto = bindPhotos($("chat"), $("text"), () => !busy && acceptsPhoto(bot, location.origin), ask);
+
+  async function ask(text, photo) {
+    if ((!text && !photo) || !bot || busy || (!photo && pickPhoto(text))) return;
     busy = true;
     setEnabled(false);
     $("chips").hidden = true;
     $("text").value = "";
-    addMessage("me", text);
+    addMessage("me", photo ? `Fotoğraf · ${text || "Benzerini bul"}` : text);
     const reply = addMessage("bot typing", "");
     try {
       const context = collectContext(window.Insider, couponCode());
       // Kendi sunucunuza bilgi ayrı alanda gider; Langflow tek metin aldığı için mesaja eklenir.
       const message = bot.mode === "custom" ? text : text + contextLine(context, byCode, 500 - text.length);
-      const answer = await send(bot, cfg.apiKey, message, sessionId, (t) => {
+      const answer = photo ? await sendPhoto(bot, photo, text) : await send(bot, cfg.apiKey, message, sessionId, (t) => {
         reply.classList.remove("typing");
         reply.textContent = parseReply(t, byCode).text;
         toEnd();
