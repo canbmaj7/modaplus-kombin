@@ -35,24 +35,34 @@
 
   <div id="toast" role="status"></div>
 
-  <button id="chat-fab"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg><span>Asistana Sor</span></button>
-  <section id="chat" aria-label="Alışveriş asistanı" hidden>
+  <aside id="kose" aria-label="Stil asistanı">
+    <div id="balon" hidden>
+      <button id="balon-ac"></button>
+      <button id="balon-kapat" aria-label="Balonu kapat">✕</button>
+    </div>
+    <button id="chat-fab"><span id="kose-yer" aria-hidden="true"><span id="kivrim"><img src="/maskot/kivrim.webp" alt="" width="400" height="500"></span></span><span class="ad">Kıvrım'a sor</span></button>
+  </aside>
+
+  <section id="chat" role="dialog" aria-modal="true" aria-labelledby="chat-title" hidden>
     <header>
       <div><b id="chat-title"></b><small id="chat-status">Bağlı değil</small></div>
       <button id="chat-reset">Yeni sohbet</button>
-      <button id="chat-close" aria-label="Kapat">✕</button>
+      <button id="chat-close">Mağazaya dön</button>
     </header>
-    <div id="log" aria-live="polite"></div>
-    <div class="chips" id="chips">
-      <button>Kışlık mont önerir misin?</button>
-      <button>750 TL altı erkek kazak</button>
-      <button>Siparişim nerede?</button>
-      <button>İade koşulları neler?</button>
+    <div id="sahne">
+      <div id="sahne-kivrim" aria-hidden="true"></div>
+      <p id="sahne-soz"></p>
+      <ul id="aski" aria-label="Askıdaki parçalar"></ul>
+      <div id="sahne-alt"></div>
     </div>
-    <form id="send">
-      <textarea id="text" rows="1" placeholder="Mesajınızı yazın" aria-label="Mesaj" disabled></textarea>
-      <button disabled>Gönder</button>
-    </form>
+    <div id="sohbet">
+      <div id="log" aria-live="polite"></div>
+      <div class="chips" id="chips"></div>
+      <form id="send">
+        <textarea id="text" rows="1" placeholder="Kıvrım'a yaz" aria-label="Mesaj" disabled></textarea>
+        <button disabled>Gönder</button>
+      </form>
+    </div>
   </section>
 
   <script type="module" src="/src/main.js"></script>

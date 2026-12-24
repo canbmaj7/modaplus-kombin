@@ -2,8 +2,9 @@
 const KEY = "shop-bot-config";
 
 export const defaults = {
-  url: "", apiKey: "", title: "Alışveriş Asistanı",
-  welcome: "Merhaba! Ne arıyorsun? Kombin, beden ya da ürün önerisi için yazabilirsin.",
+  // Yerelde bot/server.mjs 3000 portunda çalışır; admin sayfasından değiştirilebilir.
+  url: /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? "") ? "http://localhost:3000/chat" : "", apiKey: "", title: "Kıvrım",
+  welcome: "Merhaba, ben Kıvrım. Sevdiğin bir parçayı seç, yanına yakışanları askıya asayım.",
 };
 
 export const loadConfig = () => ({ ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") });

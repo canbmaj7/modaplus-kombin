@@ -74,3 +74,23 @@ export function parseReply(answer, byCode) {
   }).replace(/\[\[[^\]\n]*\]?$/, "").replace(/\[$/, ""); // akış sırasında yarım kalan işaret
   return { text: text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), actions };
 }
+
+const DURUMLAR = new Set(["hello", "clarify", "ok", "no_match", "error"]);
+
+/** bot/server.mjs cevabının sonundaki [[stil:v2:{...}]] işareti; yoksa ya da bozuksa null. */
+export function parseStil(answer) {
+  const json = /\[\[stil:v2:(\{[^\[\]\n]*\})\]\]/.exec(answer)?.[1];
+  if (!json) return null;
+  try {
+    const stil = JSON.parse(json);
+    return DURUMLAR.has(stil.status) ? stil : null;
+  } catch { return null; }
+}
+
+/** Cevaba göre Kıvrım'ın sırayla yapacağı hareketler ve süreleri (ms). */
+export function ruhSec(stil, actions = []) {
+  const oneri = ["al", 2200, "yerine", 6000];
+  if (!stil) return actions.some((a) => a.type === "sepet") ? oneri : ["bekle"];
+  if (stil.status === "ok") return stil.changed ? ["yerine", 6000] : oneri;
+  return { hello: ["selam", 2500], clarify: ["bekle"] }[stil.status] ?? ["alma", 3000];
+}

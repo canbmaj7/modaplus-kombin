@@ -1,5 +1,6 @@
 import "@fontsource-variable/nunito-sans";
 import "./style.css";
+import "./kivrim.css";
 import { startStore } from "./store.js";
 import { startChat } from "./chat.js";
 import { hasTag, startInsider } from "./insider.js";
@@ -13,5 +14,5 @@ if (!hasTag) {
 
 const products = await (await fetch("/products.json")).json();
 startStore(products);
-startChat(products); // Hazır sohbet penceresi. Kendi arayüzünüzü yazarsanız bu satırı kaldırın.
+startChat(products); // Kıvrım: sağ alttaki köşe ve stil sayfası.
 startInsider();
