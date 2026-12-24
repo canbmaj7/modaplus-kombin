@@ -1,4 +1,4 @@
-// Stil sayfasındaki askılık: baktığın parçayı ve Kıvrım'ın önerdiği parçaları yan yana asar.
+// Stil sayfasındaki askılık: baktığın parçayı ve Modi'nin önerdiği parçaları yan yana asar.
 import { money } from "./store.js";
 
 const ASKI = '<svg class="aski-tel" viewBox="0 0 120 54" aria-hidden="true"><path d="M60 24c0-6 7-6 7-12a7 7 0 1 0-14 0"/><path d="M60 24 10 46q-5 4 1 4h98q6 0 1-4Z"/></svg>';
@@ -69,7 +69,7 @@ export function createAski({ liste, alt, byCode, onSec, onSepet, onSor }) {
       alt.replaceChildren(
         el("p", {}, el("b", { textContent: money(toplam) }), el("span", { textContent: parcalar.length > 1 ? `${parcalar.length} önerinin tutarı` : "Önerinin tutarı" }), ek && el("span", { className: "iyi", textContent: ek })),
         el("div", { className: "alt-dugmeler" },
-          ...["Daha ucuz olsun", "Siyah olmasın"].map((t) => dugme(t, () => onSor(t), "ince")),
+          ...["Daha ucuz olsun", "Siyah olmasın", "İki seçenek göster", "Geri al"].map((t) => dugme(t, () => onSor(t), "ince")),
           sepetDugmesi(parcalar.length > 1 ? "Önerileri sepete ekle" : "Sepete ekle", parcalar, "dolu")));
     },
     liste,

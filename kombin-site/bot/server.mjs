@@ -74,7 +74,7 @@ async function eskiMotor(input, profile, kombin, sec) {
 }
 
 // Veri ve motor paketleri sunucuya ayrı enjekte edilir; test ürünü canlı yanıta girmez.
-export function createChatServer({ resolve, recommend, data = {}, kombin = {}, musteri = {}, llm, now = Date.now } = {}) {
+export function createChatServer({ resolve, recommend, data = {}, kombin = {}, musteri = {}, llm, stil, now = Date.now } = {}) {
   const sessions = new Map(), pending = new Set();
   const legacy = !recommend && ['adaylar', 'kontrolEt', 'yedekKombin'].every(k => typeof kombin[k] === 'function');
   async function chat({ message, session_id, user_id, context = {} }) {
@@ -86,18 +86,22 @@ export function createChatServer({ resolve, recommend, data = {}, kombin = {}, m
       if (state.expires <= time || (state.session === session_id && id !== key)) sessions.delete(id);
     }
     const last = sessions.get(key);
+    // Dolap, renk tercihi, bütçe onayı, geri al ve iki seçenek yalnızca bu oturumda durur: bot/stilist/tur.mjs
+    const ek = stil && v2 ? last?.ek ?? stil.yeni() : null;
     function kaydet(input, result) {
       if (!key || sessions.get(key) !== last) return;
       sessions.delete(key);
       if (sessions.size >= 100) sessions.delete(sessions.keys().next().value);
       const { code, istek, beden, budgetK, scope, exclude } = input;
-      sessions.set(key, { session: session_id, code, istek, beden, budgetK, scope, exclude, result, expires: now() + ttl });
+      sessions.set(key, { session: session_id, code, istek, beden, budgetK, scope, exclude, result, ek, expires: now() + ttl });
     }
 
-    const intent = await niyetCoz(message, resolve, context);
-    if (intent.action === 'hello') return yanit(v2, 'hello', 'Merhaba, ben Kıvrım. Bir parçayla başlayalım mı?');
+    const tur = ek && await stil.once({ message, context, last, ek }, data);
+    if (tur?.cevap) { kaydet(tur.input, tur.result); return tur.cevap; }
+    const intent = tur?.input ? { action: 'build' } : await niyetCoz(message, tur?.mod ? async () => ({}) : resolve, context);
+    if (intent.action === 'hello') return yanit(v2, 'hello', 'Merhaba, ben Modi. Bir parçayla başlayalım mı?');
     if (intent.action === 'clarify') return yanit(v2, 'clarify', intent.question);
-    const input = birlestir(intent, context, last);
+    const input = tur?.input ?? birlestir(intent, context, last);
     if (['cheaper', 'swap'].includes(input.action) && !input.previous) {
       return yanit(v2, 'clarify', 'Önce bir kombin oluşturalım. Hangi parçayı sabit tutalım?');
     }
@@ -117,16 +121,19 @@ export function createChatServer({ resolve, recommend, data = {}, kombin = {}, m
       } catch { /* Geçmiş olmadan devam et. */ }
     }
     const result = legacy ? await eskiMotor(input, profile, kombin, llm) ?? { status: 'no_match' }
+      : ek ? await stil.oner({ ...input, profile, cart: context.cart ?? [] }, data, { ek, tur, izin, recommend })
       : await recommend({ ...input, profile, cart: context.cart ?? [] }, data);
+    if (result?.cevap) { kaydet(input, last?.code === input.code ? last.result : null); return result.cevap; }
     if (result?.status === 'clarify') {
       if (!last?.result) kaydet(input, null);
       return yanit(v2, 'clarify', 'Hangi parçayı hangi bedenle kombinleyelim?');
     }
     if (result?.status === 'no_match') return yanit(v2, 'no_match', 'Bu koşullarda uygun bir kombin bulamadım. Bir koşulu değiştirmek ister misin?');
     if (result?.status !== 'ok') throw new Error('Motor yanıtı alınamadı');
-    const response = kombinYaniti(v2, input, result, legacy);
-    kaydet({ ...input, code: typeof result.anchor === 'string' ? result.anchor : result.anchor.code }, result);
-    return response;
+    const son = result.input ?? input;
+    const response = kombinYaniti(v2, son, result, legacy);
+    kaydet({ ...son, code: typeof result.anchor === 'string' ? result.anchor : result.anchor.code }, result);
+    return ek ? stil.bitir(response, result, son, ek) : response;
   }
 
   return createServer(async (req, res) => {
@@ -183,10 +190,10 @@ if (import.meta.main) {
   const [engine, data, kombin, musteri] = await Promise.all([
     optional('./engine/index.mjs'), optional('./data/index.mjs'), optional('./kombin.mjs'), optional('./musteri.mjs'),
   ]);
-  const server = createChatServer({ recommend: engine.recommend, data, kombin, musteri });
+  const server = createChatServer({ recommend: engine.recommend, stil: engine.stil, data, kombin, musteri });
   server.on('error', error => {
     console.error(error.code === 'EADDRINUSE' ? 'Bot portu kullanımda. BOT_PORT ile değiştir.' : 'Bot başlatılamadı.');
     process.exitCode = 1;
   });
-  server.listen(port, '127.0.0.1', () => console.log(`Kıvrım: http://localhost:${port}/chat`));
+  server.listen(port, '127.0.0.1', () => console.log(`Modi: http://localhost:${port}/chat`));
 }

@@ -1,4 +1,4 @@
-// Bot cevabındaki durum işareti ve Kıvrım'ın hareket seçimi.
+// Bot cevabındaki durum işareti ve Modi'nin hareket seçimi.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseReply, parseStil, ruhSec } from "../src/asistan.js";
@@ -23,4 +23,10 @@ test("her durumun hareketi", () => {
   assert.equal(ilk({ status: "error" }), "alma");
   assert.equal(ilk(null, [{ type: "sepet" }]), "al");
   assert.equal(ilk(null, [{ type: "sayfa" }]), "bekle");
+});
+test("hazır cevap düğmesi: ürün adı görünür, kodlu metin gider, geçersiz metin düğme olmaz", () => {
+  const byCode = new Map([["MP1", { name: "Siyah Elbise", price: 699.99 }]]);
+  const { text, actions } = parseReply("Seninki mi? [[sor:MP1 bende]] [[sor:<b>x</b>]] [[sor:Evet, olur]]", byCode);
+  assert.equal(text, "Seninki mi?");
+  assert.deepEqual(actions, [{ type: "sor", metin: "MP1 bende", label: "Bu bende: Siyah Elbise, 699,99 TL" }, { type: "sor", metin: "Evet, olur", label: "Evet, olur" }]);
 });

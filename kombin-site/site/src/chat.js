@@ -1,4 +1,4 @@
-// Kıvrım: sağ alttaki köşe ve stil sayfası (askılık + sohbet). Yanıtta ürün kodu (MP12345) ya da ürün adı geçerse altına ürün kartı ekler.
+// Modi: sağ alttaki köşe ve stil sayfası (askılık + sohbet). Yanıtta ürün kodu (MP12345) ya da ürün adı geçerse altına ürün kartı ekler.
 import { parseBotUrl, detectMode, send, shopApi } from "./api.js";
 import { createAski } from "./aski.js";
 import { collectContext, contextLine, parseReply, parseStil, ruhSec } from "./asistan.js";
@@ -42,8 +42,11 @@ export function startChat(products) {
 
   function sorulariKur() {
     const sorular = bot?.mode !== "custom" ? HAZIR_SORULAR
-      : sabit ? ["Buna ne yakışır?", "Ofis için tamamla", "Bütçem 2.000 TL"] : [];
-    $("chips").replaceChildren(...sorular.map((t) => Object.assign(document.createElement("button"), { type: "button", textContent: t })));
+      : sabit ? ["Buna ne yakışır?", "Ofis için tamamla", "Bütçem 2.000 TL", ["Bu parça bende", `${sabit} bende`]] : ["Siyah elbisem var", "Dolabım"];
+    $("chips").replaceChildren(...sorular.map((s) => {
+      const [t, metin = t] = [s].flat();
+      return Object.assign(document.createElement("button"), { type: "button", textContent: t, onclick: () => ask(metin, t) });
+    }));
     $("chips").hidden = !bot || !sorular.length;
   }
 
@@ -97,9 +100,11 @@ export function startChat(products) {
     box.append(...actions.map((a) => {
       const b = Object.assign(document.createElement("button"), { type: "button", textContent: a.label });
       b.onclick = () => {
+        if (a.type === "sor") return ask(a.metin, a.label);
         dispatchEvent(new CustomEvent("shop-action", { detail: a }));
         if (a.type === "sepet") { b.disabled = true; b.textContent = `${a.label} ✓`; }
       };
+      if (a.type === "sor") b.dataset.sor = "";
       return b;
     }));
     $("log").append(box);
@@ -146,6 +151,7 @@ export function startChat(products) {
     busy = true;
     setEnabled(false);
     $("chips").hidden = true;
+    for (const b of $("log").querySelectorAll("[data-sor]")) b.disabled = true; // eski soruların cevabı artık geçmez
     $("text").value = "";
     addMessage("me", shown);
     const reply = addMessage("bot typing", "");
@@ -168,7 +174,7 @@ export function startChat(products) {
       if (kombiniAs(stil, actions)) addActions(actions.filter((a) => a.type !== "sepet"));
       else {
         soz({ hello: "Hangi parçayla başlayalım?", clarify: "Bir şey daha sorayım.", no_match: "Buna uygun bir parça bulamadım.", error: "Şu an bakamadım, tekrar dener misin?" }[stil?.status] ?? "Cevabım yanda.");
-        addCards(answer);
+        addCards(answer.replace(/\[\[sor:[^\]\n]*\]\]/g, "")); // düğmedeki kod kart açmasın
         addActions(actions);
       }
       toEnd();
@@ -226,7 +232,7 @@ export function startChat(products) {
     if (anahtar === balonSayfa) return;
     balonSayfa = anahtar;
     $("balon-ac").textContent = page === "ürün" ? "Bunun yanına ne yakışır? Göstereyim."
-      : page === "sepet" && cart.length ? "Sepetindekini kombine çevirelim mi?" : "Merhaba, ben Kıvrım! Birlikte kombin kuralım mı?";
+      : page === "sepet" && cart.length ? "Sepetindekini kombine çevirelim mi?" : document.body.dataset.page === "home" ? "Merhaba, ben Modi!" : "Merhaba, ben Modi! Birlikte kombin kuralım mı?";
     $("balon").hidden = sessionStorage.getItem("kivrim-balon") === "kapali" || ["odeme", "onay"].includes(document.body.dataset.page);
     if ($("chat").hidden) kivrim.ruh("selam", 3200);
     // Dar ekranda ürün seçeneklerinin üstünde kalmasın.
@@ -234,6 +240,8 @@ export function startChat(products) {
     if (matchMedia("(max-width: 820px)").matches) balonSayaci = setTimeout(() => ($("balon").hidden = true), 6000);
   }
 
+  // Kaydırınca balon ürünlerin üstünden çekilir; Modi köşede kalır, yeni sayfada yine konuşur.
+  addEventListener("scroll", () => { if (scrollY > 250) $("balon").hidden = true; }, { passive: true });
   $("chat-fab").onclick = $("balon-ac").onclick = open;
   $("balon-kapat").onclick = () => { sessionStorage.setItem("kivrim-balon", "kapali"); $("balon").hidden = true; $("chat-fab").focus(); };
   $("kose").addEventListener("pointerenter", () => { if ($("chat").hidden) kivrim.ruh("selam", 2500); });
@@ -244,7 +252,6 @@ export function startChat(products) {
   setTimeout(balonuKur, 50);
   (window.requestIdleCallback ?? setTimeout)(() => kivrim.yukle(), { timeout: 2500 });
   $("chat-reset").onclick = () => { if (busy || connecting) return; if (bot) newChat(); else open(); };
-  $("chips").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") ask(e.target.textContent); });
   $("send").addEventListener("submit", (e) => { e.preventDefault(); ask($("text").value.trim()); });
   $("text").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("send").requestSubmit(); }

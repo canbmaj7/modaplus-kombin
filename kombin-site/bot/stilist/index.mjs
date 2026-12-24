@@ -43,10 +43,16 @@ export function bedenSec(p, istenen) {
   return stok[Math.floor((stok.length - 1) / 2)];
 }
 
-function yuvalar(ana, istek) {
+function yasaklar(ana, istek) {
   const yasak = new Set(UYGUNSUZ[davetMi(ana, istek) ? 'davet' : norm(istek.ortam)] ?? []);
   if (ana.season === 'kis') for (const t of ['Şort', 'Kapri', 'Sandalet & Terlik']) yasak.add(t);
   if (ana.season === 'yaz') for (const t of ['Bot', 'Kazak']) yasak.add(t);
+  return yasak;
+}
+export const hedefler = (ana) => (ana.gender === 'unisex' ? ['unisex', 'kadin', 'erkek'] : [ana.gender, 'unisex']);
+
+function yuvalar(ana, istek) {
+  const yasak = yasaklar(ana, istek);
   const tipler = (g) => GRUPLAR[g].filter((t) => !yasak.has(t));
   const liste = YANINA[grubu(ana.product_type)].map((g) => ({ grup: g, tipler: tipler(g) }));
   const ad = Object.keys(PARCALAR).find((k) => norm(istek.parca).split(/\s+/).some((s) => s.startsWith(k)));
@@ -79,8 +85,7 @@ async function adaylar(yuva, ana, input, data, { maxK, exclude }) {
   if (maxK !== null && maxK < 0) return [];
   const davet = davetMi(ana, input.istek), topuklu = davet && yuva.grup === 'ayak' && ana.gender === 'kadin';
   const renkler = [...(input.istek.renk ? [input.istek.renk] : NOTR), ...(davet ? ['topuklu', 'clutch'] : [])];
-  const cinsiyet = ana.gender === 'unisex' ? ['unisex', 'kadin', 'erkek'] : [ana.gender, 'unisex'];
-  const sorgu = { types: yuva.tipler, groups: cinsiyet, maxK, exclude };
+  const sorgu = { types: yuva.tipler, groups: hedefler(ana), maxK, exclude };
   const sonuc = await Promise.all([null, ...renkler].map((q) => data.search({ ...sorgu, q })));
   const istemez = new Set(input.exclude.map(norm)), tekil = new Map();
   for (const p of sonuc.flat()) {
@@ -100,6 +105,45 @@ async function adaylar(yuva, ana, input, data, { maxK, exclude }) {
   const ucuz = [...sirali].sort((a, b) => fiyat(a) - fiyat(b)).slice(0, 2);
   return [...new Set([...[...secilen, ...kalan].slice(0, ADAY), ...ucuz])];
 }
+
+const fiyatli = (p, size) => ({ code: kod(p), type: p.product_type, color: p.color, priceK: fiyat(p), ...(size && { size }) });
+
+/**
+ * Bütçe teşhisi, iki seçenek ve ortam değişimi için tam kombinler: [[{code}, {code, size}, {code, size}]], en iyi puanlı önce.
+ * enUcuz: yalnızca en ucuz adaylar. onceki: uygunsa askıdaki parçalar da aday kalır.
+ */
+export async function secenekler(input, data, { maxK = null, enUcuz = false, onceki = [] } = {}) {
+  const [ana] = await data.byCodes([input.code], { fresh: true });
+  if (!ana || !grubu(ana.product_type)) return [];
+  const exclude = [kod(ana), ...(input.owned ?? [])], liste = yuvalar(ana, input.istek);
+  const eskiler = onceki.length ? await data.byCodes(onceki.map((p) => p.code), { fresh: true }) : [];
+  const istemez = new Set(input.exclude.map(norm));
+  const havuz = await Promise.all(liste.map(async (y) => {
+    const tum = await adaylar(y, ana, input, data, { maxK, exclude });
+    const ucuz = [...tum].sort((a, b) => fiyat(a) - fiyat(b));
+    if (enUcuz) return ucuz.slice(0, 4).map((p) => ({ p, size: bedenSec(p, input.beden) }));
+    const topuklu = davetMi(ana, input.istek) && y.grup === 'ayak' && tum.some((p) => /topuklu/.test(norm(p.name)));
+    const kalan = eskiler.flatMap((p) => {
+      const size = onceki.find((o) => o.code === kod(p)).size;
+      return y.tipler.includes(p.product_type) && !istemez.has(norm(p.color)) && stokluBedenler(p).includes(size) && (!topuklu || /topuklu/.test(norm(p.name))) ? [{ p, size }] : [];
+    });
+    const yeni = [...new Set([...tum.slice(0, 8), ...(maxK === null ? [] : ucuz.slice(0, 2))])].filter((p) => !kalan.some((k) => kod(k.p) === kod(p)));
+    return [...kalan, ...yeni.map((p) => ({ p, size: bedenSec(p, input.beden) }))];
+  }));
+  if (havuz.length !== 2) return [];
+  return havuz[0].flatMap((a) => havuz[1].map((b) => [a, b])).filter(([a, b]) => kod(a.p) !== kod(b.p))
+    .sort((x, y) => y.reduce((t, { p }) => t + puan(p, ana, input), 0) - x.reduce((t, { p }) => t + puan(p, ana, input), 0))
+    .slice(0, 144).map((cift) => [{ code: kod(ana) }, ...cift.map(({ p, size }) => ({ code: kod(p), size }))]);
+}
+
+/** Geri dönülen ya da seçilen kombin şu anki kişi, ortam, renk ve beden koşullarına hâlâ uyuyor mu? */
+export const uygunMu = (input, data) => async ({ missing }) => {
+  const [ana, ...ekler] = await data.byCodes([input.code, ...missing.map((p) => p.code)], { fresh: true });
+  if (ana?.groupcode !== input.code || ekler.length !== missing.length) return false;
+  const yasak = yasaklar(ana, input.istek), istemez = new Set(input.exclude.map(norm));
+  return ekler.every((p, i) => hedefler(ana).includes(p.gender) && !yasak.has(p.product_type) && !istemez.has(norm(p.color)) &&
+    stokluBedenler(p).includes(missing[i].size) && (!input.beden || bedenSec(p, input.beden) === missing[i].size));
+};
 
 export async function recommend(input, data, { sec = llmSec } = {}) {
   if (!input.code) return { status: 'clarify' };
@@ -138,7 +182,7 @@ export async function recommend(input, data, { sec = llmSec } = {}) {
     if (sabit && !stokluBedenler(sabit).includes(bedenler.get(kod(sabit)))) continue;
     let maxK = limit === null ? null : limit - (sabit ? fiyat(sabit) : 0);
     if (input.action === 'cheaper') maxK = Math.min(maxK ?? Infinity, fiyat(giden) - 1);
-    const exclude = [kod(ana), ...eski.map((p) => p.code)];
+    const exclude = [...new Set([kod(ana), ...eski.map((p) => p.code), ...(input.owned ?? [])])]; // dolaptaki parça yeniden önerilmez
     const havuz = await Promise.all(hedef.map((y) => adaylar(y, ana, input, data, { maxK, exclude })));
     if (havuz.some((h) => !h.length)) continue;
 
@@ -165,7 +209,9 @@ export async function recommend(input, data, { sec = llmSec } = {}) {
     // Askıdaki sıra korunur: değişen parça eskisinin yerine gelir.
     const items = !sabit ? yeni : eski.map((p) => (p.code === kod(sabit) ? parca(sabit, p.size) : yeni[0]));
     const extraK = [...taze, ...(sabit ? [sabit] : [])].reduce((t, p) => t + fiyat(p), 0);
-    return { status: 'ok', anchor: kod(ana), items, extraK, totalK: extraK + fiyat(ana), kaynak };
+    const urunler = new Map([...taze, ...(sabit ? [sabit] : [])].map((p) => [kod(p), p]));
+    const gorunum = { status: 'within', existing: [fiyatli(ana)], missing: items.map((p) => fiyatli(urunler.get(p.code), p.size)), extraK, totalK: extraK + fiyat(ana), scope: input.scope };
+    return { status: 'ok', anchor: kod(ana), items, extraK, totalK: gorunum.totalK, kaynak, gorunum };
   }
   return { status: 'no_match' };
 }

@@ -52,6 +52,11 @@ const PAGES = {
   sepet: "Sepete git", odeme: "Ödemeye geç", favoriler: "Favorilerime git", hesabim: "Siparişlerimi göster", "siparis-takip": "Sipariş takibini aç",
   "bilgi/teslimat": "Teslimat koşulları", "bilgi/iade": "İade koşulları",
 };
+// Aynı adlı ürünler fiyatından ayrılsın diye sahiplik düğmesinde fiyat da yazar.
+function sorAdi(metin, byCode) {
+  const p = byCode.get(/^(MP\d+) bende$/.exec(metin)?.[1]);
+  return p ? `Bu bende: ${p.name}, ${p.price.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL` : metin.replace(/MP\d+/g, (c) => byCode.get(c)?.name ?? c);
+}
 const ACTIONS = {
   sepet: ([code, size], byCode) => {
     const p = byCode.get(code);
@@ -61,6 +66,8 @@ const ACTIONS = {
     return p.sizes.includes(pick) && !p.soldOut.includes(pick) ? { type: "sepet", code, size: pick, label: `Sepete ekle: ${p.name}${p.sizes.length > 1 ? ` (${pick})` : ""}` } : null;
   },
   kupon: ([code]) => (/^[A-Z0-9]{3,20}$/.test(code ?? "") ? { type: "kupon", code, label: `${code} kuponunu uygula` } : null),
+  // Hazır cevap düğmesi: müşteri basınca metin bota mesaj olarak gider. Ürün kodu düğmede adıyla görünür.
+  sor: ([metin], byCode) => (/^[\p{L}\p{N} ,?]{2,80}$/u.test(metin ?? "") ? { type: "sor", metin, label: sorAdi(metin, byCode) } : null),
   sayfa: ([page]) => (Object.hasOwn(PAGES, page ?? "") ? { type: "sayfa", page, label: PAGES[page] } : null),
 };
 
@@ -69,7 +76,8 @@ export function parseReply(answer, byCode) {
   const actions = [], seen = new Set();
   const text = answer.replace(/\[\[([a-z]+):([^\[\]\n]*)\]\]/g, (_, type, rest) => {
     const action = Object.hasOwn(ACTIONS, type) ? ACTIONS[type](rest.split(":").map((s) => s.trim()), byCode) : null;
-    if (action && !seen.has(action.label) && actions.length < 4) { seen.add(action.label); actions.push(action); }
+    const anahtar = action?.metin ?? action?.label;
+    if (action && !seen.has(anahtar) && actions.filter((a) => (a.type === "sor") === (type === "sor")).length < 4) { seen.add(anahtar); actions.push(action); }
     return "";
   }).replace(/\[\[[^\]\n]*\]?$/, "").replace(/\[$/, ""); // akış sırasında yarım kalan işaret
   return { text: text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), actions };
@@ -87,7 +95,7 @@ export function parseStil(answer) {
   } catch { return null; }
 }
 
-/** Cevaba göre Kıvrım'ın sırayla yapacağı hareketler ve süreleri (ms). */
+/** Cevaba göre Modi'nin sırayla yapacağı hareketler ve süreleri (ms). */
 export function ruhSec(stil, actions = []) {
   const oneri = ["al", 2200, "yerine", 6000];
   if (!stil) return actions.some((a) => a.type === "sepet") ? oneri : ["bekle"];

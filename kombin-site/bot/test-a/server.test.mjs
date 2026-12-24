@@ -42,7 +42,7 @@ test('admin v1 anahtarsız selamlaşır, ön kontrol çalışır, hatalı istekl
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173');
   const response = await post({ message: 'Merhaba', session_id: 'admin' });
   const json = await response.json();
-  assert.deepEqual(json, { reply: 'Merhaba, ben Kıvrım. Bir parçayla başlayalım mı?' });
+  assert.deepEqual(json, { reply: 'Merhaba, ben Modi. Bir parçayla başlayalım mı?' });
   assert.equal((await post({ message: ' ' })).status, 400);
   assert.equal((await post({ message: 'a'.repeat(33000) })).status, 413);
   assert.equal((await post({ message: 'Merhaba' }, 'https://example.invalid')).status, 403);
