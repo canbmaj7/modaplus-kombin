@@ -4,7 +4,7 @@ import { createAski } from "./aski.js";
 import { collectContext, contextLine, parseReply, parseStil, ruhSec } from "./asistan.js";
 import { customBot } from "./baglanti.js";
 import { loadConfig } from "./config.js";
-import { createKivrim } from "./kivrim.js";
+import { createKivrim, storeBot, acceptsPhoto, sendPhoto, bindPhotos } from "./kivrim.js";
 import { couponCode, money } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -116,7 +116,7 @@ export function startChat(products) {
   }
 
   async function connect() {
-    cfg = loadConfig();
+    cfg = storeBot(loadConfig(), location.origin);
     bot = null;
     setEnabled(false);
     $("chat-title").textContent = cfg.title;
@@ -140,14 +140,17 @@ export function startChat(products) {
     }
   }
 
+  const pickPhoto = bindPhotos($("chat"), $("text"), () => !busy && acceptsPhoto(bot, location.origin),
+    (text, photo) => ask(text, text, photo));
+
   // shown: müşterinin balonunda görünen metin; bota text gider.
-  async function ask(text, shown = text) {
-    if (!text || !bot || busy) return;
+  async function ask(text, shown = text, photo = null) {
+    if ((!text && !photo) || !bot || busy || (!photo && pickPhoto(text))) return;
     busy = true;
     setEnabled(false);
     $("chips").hidden = true;
     $("text").value = "";
-    addMessage("me", shown);
+    addMessage("me", photo ? `Fotoğraf · ${text || "Benzerini bul"}` : shown);
     const reply = addMessage("bot typing", "");
     kivrim.ruh("dusun");
     soz("Yanına ne yakışır, bakıyorum…");
@@ -156,7 +159,7 @@ export function startChat(products) {
       if (bot.mode === "custom") ctx.stylist_v = 2; // cevabın sonuna durum işareti ister
       // Kendi sunucunuza bilgi ayrı alanda gider; Langflow tek metin aldığı için mesaja eklenir.
       const message = bot.mode === "custom" ? text : text + contextLine(ctx, byCode, 500 - text.length);
-      const answer = await send(bot, cfg.apiKey, message, sessionId, (t) => {
+      const answer = photo ? await sendPhoto(bot, photo, text) : await send(bot, cfg.apiKey, message, sessionId, (t) => {
         reply.classList.remove("typing");
         reply.textContent = parseReply(t, byCode).text;
         toEnd();

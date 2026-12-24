@@ -2,7 +2,7 @@
 // All access is server-side. Do not log API headers or raw profile events.
 const DEFAULT_URL = 'http://localhost:8080/api/v1';
 const PRODUCT_TTL = 60_000, PROFILE_TTL = 300_000;
-const CODE = /^MP[0-9]{1,25}$/;
+const isCode = value => typeof value === 'string' && /^MP[0-9]{1,25}$/.test(value);
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const GROUPS = new Set(['kadin', 'erkek', 'cocuk', 'unisex']);
 const DAY = 86_400_000;
@@ -40,31 +40,47 @@ function filter(field, op, values) {
   return '[' + field + '][' + op + '][' + values.join('||') + ']';
 }
 function priceK(price) {
-  const k = Math.round(price * 100);
-  if (typeof price !== 'number' || !Number.isFinite(price) || price < 0 || !Number.isSafeInteger(k))
+  // Round-trip rather than testing price * 100 for integrality (e.g. 19.99).
+  const k = typeof price === 'number' ? Math.round(price * 100) : NaN;
+  if (!Number.isSafeInteger(k) || k < 0 || k / 100 !== price)
     throw down('Geçersiz katalog fiyatı.');
   return k;
 }
 
+const validCount = n => Number.isSafeInteger(n) && n >= 0;
 // Fail closed on malformed API records; never turn broken responses into empty stock.
-function validateProduct(p) {
-  if (!isObject(p) || !CODE.test(p.groupcode ?? '') ||
-      !['name','description','product_type','color','gender','season'].every(k => typeof p[k] === 'string') ||
-      typeof p.in_stock !== 'boolean' || !Array.isArray(p.sizes) ||
-      !p.sizes.every(s => isObject(s) && typeof s.item_id === 'string' &&
-        typeof s.size === 'string' && typeof s.in_stock === 'boolean' &&
-        Number.isSafeInteger(s.stock_count) && s.stock_count >= 0))
+function validateProduct(p, itemIds) {
+  if (!isObject(p) || !isCode(p.groupcode) || !GROUPS.has(p.gender) ||
+      !['name','product_type','color','season'].every(k => typeof p[k] === 'string' && p[k].trim()) ||
+      typeof p.description !== 'string' || (p.currency !== undefined && p.currency !== 'TRY') ||
+      (p.stock_count !== undefined && !validCount(p.stock_count)) ||
+      typeof p.in_stock !== 'boolean' || !Array.isArray(p.sizes) || !p.sizes.length)
     throw down('Katalog ürün biçimi beklenenden farklı.');
   priceK(p.price);
-  // Retain actual sizes and all catalog attributes. Inconsistent stock fails closed.
-  const sizes = p.sizes.map(s => ({ ...s, in_stock: p.in_stock && s.in_stock && s.stock_count > 0 }));
-  return { ...p, sizes, in_stock: p.in_stock && sizes.some(s => s.in_stock) };
+  const labels = new Set();
+  const sizes = p.sizes.map(s => {
+    if (!isObject(s) || !safeField(s.item_id) || s.item_id !== s.item_id.trim() ||
+        !safeField(s.size) || s.size !== s.size.trim() || typeof s.in_stock !== 'boolean' ||
+        !validCount(s.stock_count) || itemIds.has(s.item_id) || labels.has(s.size))
+      throw down('Katalog varyantı geçersiz veya tekrarlı.');
+    itemIds.add(s.item_id);
+    labels.add(s.size);
+    // A positive variant flag cannot override an explicit product-level stockout.
+    return { ...s, in_stock: p.in_stock && p.stock_count !== 0 && s.in_stock && s.stock_count > 0 };
+  });
+  return { ...p, sizes, in_stock: sizes.some(s => s.in_stock) };
 }
-function pageOf(body) {
-  if (!isObject(body) || !Array.isArray(body.data) ||
-      !Number.isSafeInteger(body.total) || body.total < body.data.length)
+function pageOf(body, limit) {
+  if (!isObject(body) || !Array.isArray(body.data) || !validCount(body.total) ||
+      body.data.length > Math.min(body.total, limit) || (!body.data.length && body.total > 0) ||
+      (body.offset !== undefined && body.offset !== 0) ||
+      (body.limit !== undefined && (!validCount(body.limit) || !body.limit || body.limit < body.data.length)))
     throw down('Katalog liste yanıtı geçersiz.');
-  return { products: body.data.map(validateProduct), total: body.total };
+  const itemIds = new Set();
+  const products = body.data.map(p => validateProduct(p, itemIds));
+  if (new Set(products.map(p => p.groupcode)).size !== products.length)
+    throw down('Katalog ürün kodu tekrarlı.');
+  return { products, total: body.total };
 }
 
 class TTLCache {
@@ -84,23 +100,40 @@ class TTLCache {
   delete(key) { this.map.delete(key); }
 }
 
+const hasOrder = e => typeof e.event_group_id === 'string' && e.event_group_id.trim() !== '';
+const isGift = e => e.is_gift === true || e.is_gift === '1' || e.is_gift === 1;
+function prepareHistory(events) {
+  if (!isObject(events)) return null;
+  const prepared = {};
+  for (const name of EVENT_NAMES) {
+    const rows = events[name] === undefined ? [] : events[name];
+    if (!Array.isArray(rows) || rows.length > 500) return null;
+    prepared[name] = [];
+    for (const e of rows) {
+      // Do not silently drop malformed negatives and score a returned/gift item.
+      if (!isObject(e) || typeof e.timestamp !== 'string' || !Number.isFinite(Date.parse(e.timestamp)) ||
+          !(isCode(e.product_id) || (name === 'order_return' && e.product_id == null && hasOrder(e))) ||
+          (e.is_gift != null && ![true, false, 1, 0, '1', '0'].includes(e.is_gift))) return null;
+      prepared[name].push({ ...e, ts: Date.parse(e.timestamp) });
+    }
+  }
+  return prepared;
+}
+
 /** Internal profile scorer. Pure computation: no network, no logging. */
 export function profileFromHistory(events, products) {
-  if (!isObject(events)) return emptyProfile();
+  return scoreHistory(prepareHistory(events), products);
+}
+function scoreHistory(prepared, products) {
+  if (!prepared) return emptyProfile();
   const byCode = new Map(products.map(p => [p.groupcode, p]));
-  const prepared = Object.fromEntries(EVENT_NAMES.map(name => [
-    name, (Array.isArray(events[name]) ? events[name] : [])
-      .filter(e => isObject(e) && CODE.test(e.product_id ?? '') && Number.isFinite(Date.parse(e.timestamp)))
-      .map(e => ({ ...e, ts: Date.parse(e.timestamp) })),
-  ]));
   const all = Object.values(prepared).flat();
   if (!all.length) return emptyProfile();
   const newest = Math.max(...all.map(e => e.ts));
-  const gifts = new Set(all.filter(e => e.is_gift === true || e.is_gift === '1' || e.is_gift === 1).map(e => e.product_id));
-  const isGift = e => e.is_gift === true || e.is_gift === '1' || e.is_gift === 1;
+  const gifts = new Set(all.filter(isGift).map(e => e.product_id));
   const orderKey = e => JSON.stringify([e.event_group_id, e.product_id]);
-  const hasOrder = e => typeof e.event_group_id === 'string' && e.event_group_id.trim() !== '';
-  // Match exact order/product pairs, not brands or all purchases of the same color.
+  // An order-only return cannot safely be attributed to just one line.
+  const returnedOrders = new Set(prepared.order_return.filter(e => !e.product_id).map(e => e.event_group_id));
   const returns = new Set(prepared.order_return.filter(hasOrder).map(orderKey));
   const ambiguousReturns = new Set(prepared.order_return.filter(e => !hasOrder(e)).map(e => e.product_id));
   const returnedProducts = new Set(prepared.order_return.map(e => e.product_id));
@@ -116,7 +149,8 @@ export function profileFromHistory(events, products) {
       strongest.set(e.product_id, { weight, ts: e.ts });
   }
   for (const e of prepared.purchase) {
-    if (!isGift(e) && hasOrder(e) && !returns.has(orderKey(e)) && !ambiguousReturns.has(e.product_id)) add(e, 4);
+    if (returnedOrders.has(e.event_group_id)) returnedProducts.add(e.product_id);
+    else if (!isGift(e) && hasOrder(e) && !returns.has(orderKey(e)) && !ambiguousReturns.has(e.product_id)) add(e, 4);
   }
   for (const e of prepared.item_added_to_wishlist) {
     if (!gifts.has(e.product_id) && !returnedProducts.has(e.product_id) &&
@@ -162,8 +196,10 @@ export function createDataClient({
   need(typeof fetchImpl === 'function' && Number.isSafeInteger(timeoutMs) && timeoutMs > 0 &&
     Number.isSafeInteger(profileTimeoutMs) && profileTimeoutMs > 0, 'Veri istemcisi ayarı geçersiz.');
   const products = new TTLCache(PRODUCT_TTL, 1000, now);
+  const pendingWrites = new Map();
   const searches = new TTLCache(PRODUCT_TTL, 256, now);
   const profiles = new TTLCache(PROFILE_TTL, 100, now);
+  const activeProfiles = new Map();
   let searchGeneration = 0;
   const invalidateSearches = () => { searchGeneration++; searches.map.clear(); };
 
@@ -198,7 +234,7 @@ export function createDataClient({
   }
 
   async function lookupCodes(codes, { fresh = false, deadline } = {}) {
-    const requested = strings(codes, 'ürün kodu', s => typeof s === 'string' && CODE.test(s));
+    const requested = strings(codes, 'ürün kodu', isCode);
     need(typeof fresh === 'boolean', 'Geçersiz fresh seçeneği.');
     if (!requested.length) return [];
     const result = new Map();
@@ -207,19 +243,28 @@ export function createDataClient({
       const cached = fresh ? undefined : products.get(code);
       if (cached) result.set(code, cached); else missing.push(code);
     }
-    // Small URL-safe batches; the API limits lists to 500 records.
-    for (let i = 0; i < missing.length; i += 50) {
-      const batch = missing.slice(i, i + 50);
-      const page = pageOf(await call('/catalog/products', {
-        query: { filter: filter('groupcode','=',batch), limit: batch.length }, deadline,
-      }));
-      const wanted = new Set(batch);
-      for (const p of page.products) {
-        if (!wanted.has(p.groupcode)) continue;
-        products.set(p.groupcode, p);
-        result.set(p.groupcode, p);
+    // A forced check supersedes earlier lookups, including in-flight profile joins.
+    const writer = Symbol();
+    for (const code of missing) {
+      if (fresh) products.delete(code);
+      if (fresh || !pendingWrites.has(code)) pendingWrites.set(code, writer);
+    }
+    try {
+      for (let i = 0; i < missing.length; i += 50) {
+        const batch = missing.slice(i, i + 50);
+        const page = pageOf(await call('/catalog/products', {
+          query: { filter: filter('groupcode','=',batch), limit: batch.length }, deadline,
+        }), batch.length);
+        // Unlike search, this filter can never have another page of results.
+        if (page.total !== page.products.length || page.products.some(p => !batch.includes(p.groupcode)))
+          throw down('Katalog ürün kodu sorgusunun yanıtı geçersiz.');
+        for (const p of page.products) result.set(p.groupcode, p);
       }
-      for (const code of batch) if (!result.has(code)) products.delete(code);
+      for (const code of missing) {
+        if (pendingWrites.get(code) === writer && result.has(code)) products.set(code, result.get(code));
+      }
+    } finally {
+      for (const code of missing) if (pendingWrites.get(code) === writer) pendingWrites.delete(code);
     }
     return requested.flatMap(code => result.has(code) ? [clone(result.get(code))] : []);
   }
@@ -236,7 +281,7 @@ export function createDataClient({
   async function search({ q = null, types = [], groups = [], size = null, maxK = null, exclude = [] } = {}) {
     const t = strings(types, 'ürün tipi');
     const g = strings(groups, 'hedef grup', s => typeof s === 'string' && GROUPS.has(s));
-    const x = strings(exclude, 'hariç ürün kodu', s => typeof s === 'string' && CODE.test(s));
+    const x = strings(exclude, 'hariç ürün kodu', isCode);
     need(q === null || (typeof q === 'string' && q.trim().length > 0 && q.length <= 200 && !/[\x00-\x1f\x7f]/.test(q)), 'Geçersiz ürün araması.');
     need(size === null || safeField(size), 'Geçersiz beden.');
     need(maxK === null || (Number.isSafeInteger(maxK) && maxK >= 0), 'Bütçe kuruş olarak negatif olmayan tam sayı olmalı.');
@@ -251,10 +296,13 @@ export function createDataClient({
     if (maxK !== null) predicates.push(filter('price','<=',[(maxK / 100).toFixed(2)]));
     if (x.length) predicates.push(filter('groupcode','!=',x));
     const query = { filter: predicates.join('*'), ...(q !== null ? {q:q.trim()} : {}) };
-    const first = pageOf(await call('/catalog/products', {query:{...query,limit:60}}));
+    const fetchPage = async (limit, sort) => pageOf(await call('/catalog/products', {
+      query: { ...query, limit, ...(sort ? {sort} : {}) },
+    }), limit);
+    const first = await fetchPage(60);
     const candidates = [...first.products];
     if (first.total > first.products.length) {
-      const cheap = pageOf(await call('/catalog/products', {query:{...query,sort:'price:asc',limit:12}}));
+      const cheap = await fetchPage(12, 'price:asc');
       candidates.push(...cheap.products);
     }
     // Recheck hard constraints locally, even if upstream filtering changes.
@@ -265,7 +313,7 @@ export function createDataClient({
       if (t.length && !typesNorm.has(norm(p.product_type))) continue;
       if (g.length && !groupsNorm.has(norm(p.gender))) continue;
       if (maxK !== null && priceK(p.price) > maxK) continue;
-      if (!p.sizes.some(s => s.in_stock && s.stock_count > 0 && (size === null || norm(s.size) === norm(size)))) continue;
+      if (!p.sizes.some(s => s.in_stock && (size === null || s.size === size.trim()))) continue;
       seen.add(p.groupcode);
       result.push(p);
     }
@@ -278,11 +326,16 @@ export function createDataClient({
     // A is responsible for the per-session personalize === true gate; B never sees it.
     // Independently verify gdpr_optin every time, including profile cache hits.
     if (typeof userId !== 'string' || !USER.test(userId)) return emptyProfile();
+    // A revocation observed on a concurrent request also cancels old profile joins.
+    const active = activeProfiles.get(userId) ?? { controller:new AbortController(), count:0 };
+    active.count++;
+    activeProfiles.set(userId, active);
     try {
-      const deadline = AbortSignal.timeout(profileTimeoutMs);
+      const deadline = AbortSignal.any([AbortSignal.timeout(profileTimeoutMs), active.controller.signal]);
       const consent = await call('/users/' + encodeURIComponent(userId) + '/attributes',
         { query:{fields:'gdpr_optin'}, allow404:true, deadline });
       if (consent?.gdpr_optin !== true) {
+        active.controller.abort();
         profiles.delete(userId);
         return emptyProfile();
       }
@@ -297,13 +350,12 @@ export function createDataClient({
         },
         allow404:true, deadline,
       });
-      if (!isObject(result?.events)) return emptyProfile();
+      const prepared = prepareHistory(result?.events);
+      if (!prepared) return emptyProfile();
       // A single bulk catalog lookup for at most 20 distinct recent products.
-      const recent = EVENT_NAMES.flatMap(n => Array.isArray(result.events[n]) ? result.events[n] : [])
-        .filter(e => isObject(e) && CODE.test(e.product_id ?? '') && Number.isFinite(Date.parse(e.timestamp)))
-        .sort((a,b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
-      const codes = dedup(recent.map(e => e.product_id)).slice(0,20);
-      const profile = profileFromHistory(result.events, await lookupCodes(codes, {deadline}));
+      const recent = Object.values(prepared).flat().sort((a,b) => b.ts - a.ts);
+      const codes = dedup(recent.map(e => e.product_id).filter(isCode)).slice(0,20);
+      const profile = scoreHistory(prepared, await lookupCodes(codes, {deadline}));
       // Cache derived colors/support only, never raw event payloads or attributes.
       if (deadline.aborted) return emptyProfile();
       profiles.set(userId, profile);
@@ -311,6 +363,8 @@ export function createDataClient({
     } catch {
       profiles.delete(userId);
       return emptyProfile();
+    } finally {
+      if (--active.count === 0) activeProfiles.delete(userId);
     }
   }
 
