@@ -1,6 +1,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { createApi, parseKeys } from "../src/api.mjs";
 import { loadData, parseCsv } from "../src/veri.mjs";
@@ -93,6 +94,26 @@ test("kullanıcı havuzu: event'e göre, attribute ile birlikte", async () => {
   assert.equal(e.total, r.data[0].event_count);
   const cok = (await get("users", { event: "purchase", min_count: 5, limit: 500 })).body;
   assert.ok(cok.total > 0 && cok.data.every((u) => u.event_count >= 5));
+});
+test("olay sayımı: aynı ürünün farklı bedenleri ve hediye durumu ayrı değerlendirilir", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE events(user_id TEXT, event_name TEXT, ts INTEGER, product_id TEXT, size TEXT, is_gift TEXT);
+    INSERT INTO events VALUES ('a','purchase',1,'MP1','38',NULL), ('a','purchase',2,'MP1','39',NULL),
+      ('a','purchase',3,'MP1','38','1'), ('b','purchase',4,'MP1','39',NULL), ('b','purchase',5,'MP2','38',NULL)`);
+  const url = await listen({ db, users: [{ user_id: 'a' }, { user_id: 'b' }],
+    products: [{ groupcode: 'MP1', product_type: 'Ayakkabı' }, { groupcode: 'MP2', product_type: 'Bot' }] });
+  const counts = async (...filters) => {
+    const q = new URLSearchParams({ event: 'purchase', fields: 'user_id' });
+    for (const f of filters) q.append('event_filter', f);
+    const response = await fetch(`${url}users?${q}`);
+    assert.equal(response.status, 200);
+    return (await response.json()).data.map(row => [row.user_id, row.event_count]);
+  };
+  const shoes = '[product_type][=][ayakkabı]';
+  assert.deepEqual(await counts(), [['a', 3], ['b', 2]]);
+  assert.deepEqual(await counts(shoes), [['a', 3], ['b', 1]]);
+  assert.deepEqual(await counts(shoes, '[size][=][38]*[is_gift][=][0]'), [['a', 1]]);
 });
 test("profil: seçili attribute ve event'ler tek istekte", async () => {
   const r = await post("user/profile", { identifiers: { uuid: "u_1001" }, attributes: ["city", "age"], events: { start_date: "2026-12-01", wanted: [{ event_name: "purchase", params: ["product_id", "unit_sale_price"] }] } });

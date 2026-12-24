@@ -79,6 +79,34 @@ export function createApi({ products, users, db, keys = new Map(), log = null })
   const range = (since, until) => [since ? parseTime(since, "since") : 0, until ? parseTime(until, "until") + (until.length === 10 ? 864e5 - 1 : 0) : 9e15];
   const userEvents = (id, names, [a, b]) => db.prepare(`SELECT * FROM events WHERE user_id = ? AND ts BETWEEN ? AND ? ${names.length ? `AND event_name IN (${names.map(() => "?").join(", ")})` : ""} ORDER BY ts DESC, rowid DESC`).all(id, a, b, ...names);
 
+  function eventCounts(names, filters, [a, b]) {
+    const fields = new Set();
+    const test = parseFilters(filters, EVENT_FIELDS, readEvent, fields);
+    const where = `event_name IN (${names.map(() => "?").join(", ")}) AND ts BETWEEN ? AND ?`;
+    const counts = new Map();
+    if (!fields.size) {
+      const rows = db.prepare(`SELECT user_id, COUNT(*) AS n FROM events WHERE ${where} GROUP BY user_id`);
+      for (const row of rows.iterate(...names, a, b)) counts.set(row.user_id, row.n);
+      return counts;
+    }
+
+    // Sütunlar yalnızca EVENT_FIELDS ile doğrulanan adlardan gelir. Katalog alanları olayda değil üründedir.
+    const columns = new Set([...fields].map(f => CATALOG.has(f) ? "product_id" : f));
+    const byProduct = columns.size === 1 && columns.has("product_id") ? new Map() : null;
+    columns.add("user_id");
+    const rows = db.prepare(`SELECT ${[...columns].join(", ")} FROM events WHERE ${where}`);
+    for (const e of rows.iterate(...names, a, b)) {
+      // Aynı ürünün farklı olayları yalnızca ürün tabanlı filtrelerde aynı sonucu verir.
+      let matches = byProduct?.get(e.product_id);
+      if (matches === undefined) {
+        matches = test(e);
+        byProduct?.set(e.product_id, matches);
+      }
+      if (matches) counts.set(e.user_id, (counts.get(e.user_id) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   const routes = {
     "GET /catalog/products": (q) => {
       known(q, ["filter", "q", "sort", "fields", "limit", "offset"]);
@@ -94,9 +122,8 @@ export function createApi({ products, users, db, keys = new Map(), log = null })
       let found = users.filter(parseFilters(q.getAll("filter"), USER_FIELDS, readUser)), counts = null;
       const names = checkNames(list(q.get("event") ?? ""));
       if (names.length) {
-        const test = parseFilters(q.getAll("event_filter"), EVENT_FIELDS, readEvent), min = int(q, "min_count", 1, 1, 1e6), [a, b] = range(q.get("since"), q.get("until"));
-        counts = new Map();
-        for (const e of db.prepare(`SELECT * FROM events WHERE event_name IN (${names.map(() => "?").join(", ")}) AND ts BETWEEN ? AND ?`).iterate(...names, a, b)) if (test(e)) counts.set(e.user_id, (counts.get(e.user_id) ?? 0) + 1);
+        const min = int(q, "min_count", 1, 1, 1e6);
+        counts = eventCounts(names, q.getAll("event_filter"), range(q.get("since"), q.get("until")));
         found = found.filter((u) => (counts.get(u.user_id) ?? 0) >= min);
       } else for (const k of ["event_filter", "since", "until", "min_count"]) need(!q.has(k), `${k} için event parametresi de gerekir, örneğin event=purchase.`);
       const show = pick(q, Object.keys(USER_FIELDS));

@@ -58,8 +58,8 @@ function condition(field, op, raw, type) {
 }
 const time = (v) => Date.parse(v.length === 10 ? `${v}T00:00:00+03:00` : v);
 
-/** filters: filter parametreleri (birden çok olabilir). read(kayıt, alan) değeri verir. Kayıt için true/false döndüren fonksiyon üretir. */
-export function parseFilters(filters, fields, read = (x, f) => x[f]) {
+/** read(kayıt, alan) değeri verir. İstenirse doğrulanmış alan adlarını usedFields kümesine ekler. */
+export function parseFilters(filters, fields, read = (x, f) => x[f], usedFields) {
   const tests = [];
   for (const text of filters) {
     if (!text.trim()) continue;
@@ -68,6 +68,7 @@ export function parseFilters(filters, fields, read = (x, f) => x[f]) {
     for (const [, field, op, value] of parts) {
       need(Object.hasOwn(fields, field), `Bilinmeyen alan: ${field}. Kullanılabilenler: ${Object.keys(fields).join(", ")}`);
       const test = condition(field, ALIAS[op] ?? op, value, fields[field]);
+      usedFields?.add(field);
       tests.push((x) => test(read(x, field)));
     }
   }
