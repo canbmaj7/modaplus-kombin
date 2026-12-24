@@ -1,52 +1,65 @@
-# modaplus Kombin Hackathon'u
+# Modi — ModaPlus stil asistanı
 
-**Göreviniz:** modaplus mağazasına kendi alışveriş chatbot'unuzu kurup entegre edin. Chatbot, müşterinin baktığı ya da istediği ürüne göre kombin önersin.
+Modi, ModaPlus mağazasında müşterinin seçtiği parçayı sabit tutup stokta olan tamamlayıcı ürünleri önerir. Bütçe, beden ve renk sınırlarına göre bir kombin kurar; kullanıcı isterse kalan parçaları değiştirmeden yalnızca seçtiği parçaya alternatif bulur.
 
-Nasıl kuracağınız, hangi yöntemi kullanacağınız ve ne kadar ileri götüreceğiniz size ait.
+[![Modi’nin askılı kombin ekranı: elbise ve kolye sabit, 38 numara ayakkabı değişmiş](docs/demo/modi.jpg)](docs/demo/modi.mp4)
 
-## Bu repoda ne var?
+**[18 saniyelik demoyu izle (MP4)](docs/demo/modi.mp4)** · Kayıt yerel mağazada alındı. Etkinlik ürün fotoğrafları yerine temsili illüstrasyonlar kullanıldı.
 
-| Klasör | İçerik |
-|---|---|
-| [`kombin-site/`](kombin-site/README.md) | modaplus mağazası, hazır sohbet penceresi ve ayar sayfası. İstediğiniz gibi değiştirin |
-| [`kombin-api/`](kombin-api/README.md) | Katalog ve kullanıcı API'si |
-| [`data/`](data/README.md) | Ürün kataloğu ve görseller (`data/catalog/`), kullanıcılar ve event'ler (`data/users/`) |
+## Modi ile neler yapılır?
 
-Dokümanlar: [chatbot'u siteye bağlama](kombin-site/docs/chatbot.md), [API uçları ve filtreler](kombin-api/docs/api.md), [katalog alanları](data/catalog/README.md), [kullanıcı ve event alanları](data/users/README.md).
+- **Ürün ara:** “1.000 TL altı, M beden siyah erkek tişört” gibi bir istekle filtrelenmiş ürün kartlarını gör.
+- **Kombin kur:** Bir ürünü sabitle; renk, beden ve bütçe sınırlarını söyle. Eksik beden bilgisi varsa Modi sorar.
+- **Tek parça değiştir:** “Sadece ayakkabıyı ucuzlat” dediğinde elbise ve kolye yerinde kalır; fiyat farkı ve kalan bütçe gösterilir.
+- **Sepete ekle:** Öneriler güncel stok, beden ve fiyatla doğrulanır. Sepet sadece kullanıcı düğmeye bastığında değişir.
+- **Fotoğraftan benzer ürün bul:** İsteğe bağlı yerel FashionCLIP modeli ve katalog indeksi gerektirir. Fotoğraf üçüncü taraf bir servise gönderilmez.
 
-## Başlangıç
+## Yerelde çalıştır
 
-Node.js 24 ya da üzeri gerekir (`node --version`). Repoyu etkinlikten önce indirin; görseller nedeniyle büyüktür. Diskte yaklaşık 2 GB yer ayırın.
+**Gereksinim:** Node.js 24 veya üzeri. Ürün görsellerini yalnızca ekip için yetkilendirilmiş kaynaktan edin; [görsel kurulum adımları](ekip/README.md#kurulum) ekip rehberinde.
 
-Siteyi açın:
+Proje kökünden, üç ayrı terminalde çalıştır:
 
-    cd kombin-site
-    npm install
-    npm run dev
+```bash
+# 1. Katalog API’si · 8080
+cd kombin-api && npm start
+```
 
-Site `http://localhost:5173` adresinde açılır.
+```bash
+# 2. Mağaza · 5173
+cd kombin-site && npm install && npm run dev
+```
 
-Katalog ve kullanıcı verisi için ortak sunucudaki API'yi kullanın; adresi ve takım anahtarınızı etkinlikte alacaksınız. Sunucuya ulaşamazsanız aynı API'yi ikinci bir terminalde kendi bilgisayarınızda açın:
+```bash
+# 3. Modi sohbet API’si · 3000
+node kombin-site/bot/engine/taxonomy/build.mjs
+node kombin-site/bot/engine/ontology/build.mjs
+node kombin-site/bot/server.mjs --local
+```
 
-    cd kombin-api
-    npm start
+[Mağazayı aç](http://localhost:5173) ve **Modi’ye sor** düğmesine bas. Tarayıcıda eski bir bot kayıtlıysa [/admin.html](http://localhost:5173/admin.html) üzerinden adresi `http://localhost:3000/chat` yap; API anahtarı alanını boş bırak. `--local` modu harici dil modeli çağırmaz. Harici model kullanacaksan [`kombin-site/.env.example`](kombin-site/.env.example) dosyasını örnek al; gerçek anahtarı yalnızca yerel `.env` dosyana yaz.
 
-Yerel adres `http://localhost:8080/api/v1` olur. Chatbot'unuzda API adresini tek bir ayardan okuyun ki geçiş kolay olsun.
+### Demodaki senaryoyu dene
 
-## Süre ve sunum
+1. [Elbise sayfasını aç](http://localhost:5173/#/urun/MP10500) ve “Ofis için kombinle. Ek bütçem 2.000 TL, siyah istemiyorum.” yaz.
+2. Ayakkabı numarası sorulduğunda `38` yaz.
+3. “Sadece ayakkabıyı ucuzlat.” de. Sabit parçaları, yeni fiyatı ve kalan bütçeyi kontrol et; ardından önerileri sepete ekle.
 
-- Geliştirme: 12.10 - 17.40
-- Sunum ve oylama: 17.40 - 18.40. Takım başına yaklaşık 8 dakika: 4 dakika sunum, 3 dakika jürinin denemesi, 1 dakika geçiş.
-- Chatbot'unuzu kendi bilgisayarınızda, sitenin üzerinde çalışır halde gösterin.
+## Kod ve testler
 
-## Değerlendirme
+| Parça | Konum |
+| --- | --- |
+| Mağaza ve sohbet arayüzü | [`kombin-site/site/`](kombin-site/site/) |
+| Sohbet API’si, veri katmanı ve kombin motoru | [`kombin-site/bot/`](kombin-site/bot/) |
+| Salt okunur katalog ve kullanıcı API’si | [`kombin-api/`](kombin-api/README.md) |
+| Veri sözlükleri | [`data/`](data/README.md) |
 
-- **Kombin kalitesi:** Parçalar birbirine uyuyor mu, stokta mı?
-- **Müşteriye uygunluk:** Öneri karşıdaki kişiye uyuyor mu?
-- **Yaratıcılık:** Fikri nereye taşıdınız?
-- **Site içi deneyim:** Mağazanın içinde doğal ve kullanışlı mı?
-- **Teknik sağlamlık ve hız:** Beklenmedik isteklerde de çalışıyor mu?
+```bash
+(cd kombin-site && npm test)
+(cd kombin-site && node --test --test-concurrency=1 'bot/**/*.test.mjs')
+(cd kombin-api && npm test)
+```
 
-## Kullanım koşulu
+[Görsel arama gereksinimleri](kombin-site/bot/engine/README.md) · [Chat API sözleşmesi](kombin-site/docs/chatbot.md) · [Katalog API uçları](kombin-api/docs/api.md)
 
-Ürün görselleri yalnızca bu etkinlikte kullanılmak içindir. Repoyu ve görselleri herkese açık bir yerde paylaşmayın. Kullanıcılar ve hareketleri kurgusaldır; fiyat ve stoklar örnektir.
+> ModaPlus Kombin Hackathon’u için geliştirildi. Ürün görselleri yalnızca etkinlik kapsamında kullanılabilir; etkinlik reposunu veya katalog dosyalarını herkese açık paylaşmayın. Kullanıcılar ve hareketleri kurgusaldır; fiyat ve stoklar demo verisidir.
