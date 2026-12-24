@@ -4,7 +4,7 @@ import { createAski } from "./aski.js";
 import { collectContext, contextLine, parseReply, parseStil, ruhSec } from "./asistan.js";
 import { customBot } from "./baglanti.js";
 import { loadConfig } from "./config.js";
-import { createKivrim } from "./kivrim.js";
+import { createKivrim, storeBot, acceptsPhoto, sendPhoto, bindPhotos } from "./kivrim.js";
 import { couponCode, money } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -121,7 +121,7 @@ export function startChat(products) {
   }
 
   async function connect() {
-    cfg = loadConfig();
+    cfg = storeBot(loadConfig(), location.origin);
     bot = null;
     setEnabled(false);
     $("chat-title").textContent = cfg.title;
@@ -145,15 +145,18 @@ export function startChat(products) {
     }
   }
 
+  const pickPhoto = bindPhotos($("chat"), $("text"), () => !busy && acceptsPhoto(bot, location.origin),
+    (text, photo) => ask(text, text, photo));
+
   // shown: müşterinin balonunda görünen metin; bota text gider.
-  async function ask(text, shown = text) {
-    if (!text || !bot || busy) return;
+  async function ask(text, shown = text, photo = null) {
+    if ((!text && !photo) || !bot || busy || (!photo && pickPhoto(text))) return;
     busy = true;
     setEnabled(false);
     $("chips").hidden = true;
     for (const b of $("log").querySelectorAll("[data-sor]")) b.disabled = true; // eski soruların cevabı artık geçmez
     $("text").value = "";
-    addMessage("me", shown);
+    addMessage("me", photo ? `Fotoğraf · ${text || "Benzerini bul"}` : shown);
     const reply = addMessage("bot typing", "");
     kivrim.ruh("dusun");
     soz("Yanına ne yakışır, bakıyorum…");
@@ -162,7 +165,7 @@ export function startChat(products) {
       if (bot.mode === "custom") ctx.stylist_v = 2; // cevabın sonuna durum işareti ister
       // Kendi sunucunuza bilgi ayrı alanda gider; Langflow tek metin aldığı için mesaja eklenir.
       const message = bot.mode === "custom" ? text : text + contextLine(ctx, byCode, 500 - text.length);
-      const answer = await send(bot, cfg.apiKey, message, sessionId, (t) => {
+      const answer = photo ? await sendPhoto(bot, photo, text) : await send(bot, cfg.apiKey, message, sessionId, (t) => {
         reply.classList.remove("typing");
         reply.textContent = parseReply(t, byCode).text;
         toEnd();
@@ -192,7 +195,7 @@ export function startChat(products) {
   }
 
   // Dokunmatikte klavye kendiliğinden açılıp askılığı kapatmasın.
-  const odaklan = () => { if (matchMedia("(pointer: fine)").matches) $("text").focus(); else toEnd(); };
+  const odaklan = () => { if (matchMedia("(pointer: fine)").matches) $("text").focus({ preventScroll: true }); else toEnd(); };
   const arka = () => [document.querySelector(".site-header"), $("view"), document.querySelector(".site-footer"), $("kose")];
 
   async function open() {
@@ -207,7 +210,7 @@ export function startChat(products) {
       const { product } = context();
       if (bot && byCode.has(product) && product !== sabit) { sabitle(product); sorulariKur(); }
       if (bot) kivrim.ruh("selam", 2500);
-      $("chat-close").focus();
+      $("chat-close").focus({ preventScroll: true }); // sayfa daha ekran dışındayken tarayıcı ona doğru kaydırmasın
     }
     if (!bot && !connecting) connecting = connect().finally(() => (connecting = null));
     await connecting;
@@ -219,7 +222,8 @@ export function startChat(products) {
     $("chat").hidden = true;
     document.documentElement.classList.remove("stil-acik");
     for (const e of arka()) e.inert = false;
-    kivrim.tasi($("kose-yer"));
+    // Modi sayfayla birlikte kayıp gider, köşeye kapanış bitince döner. Bu arada yeniden açılırsa yerinde kalır.
+    Promise.allSettled($("chat").getAnimations().map((a) => a.finished)).then(() => { if ($("chat").hidden) kivrim.tasi($("kose-yer")); });
     kivrim.ruh("bekle");
     $("chat-fab").focus({ preventScroll: true });
   }

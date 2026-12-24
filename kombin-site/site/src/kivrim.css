@@ -26,6 +26,12 @@
 .stil-acik { overflow: hidden; }
 #chat { position: fixed; inset: 0; z-index: 55; background: #fff; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(320px, 366px); }
 #chat[hidden], .chips[hidden] { display: none; }
+/* Sayfa sağdan kayarak açılır, sağa kayarak kapanır; yarıda kapatılırsa olduğu yerden döner. */
+#chat { box-shadow: -18px 0 60px rgb(58 38 96 / .28); transition: transform .55s cubic-bezier(.32, .72, 0, 1), display .55s allow-discrete; }
+#chat[hidden] { transform: translateX(100%); pointer-events: none; transition-duration: .4s; }
+@starting-style { #chat:not([hidden]) { transform: translateX(100%); } }
+#kose-yer > #kivrim { animation: koseye-don .35s cubic-bezier(.2, .8, .3, 1); }
+@keyframes koseye-don { from { transform: translateY(18px); opacity: 0; } }
 #chat > header { grid-column: 1 / -1; display: flex; align-items: center; gap: 26px; padding: 14px var(--pad); border-bottom: 1px solid var(--line); }
 #chat > header div { flex: 1; display: flex; align-items: baseline; gap: 12px; }
 #chat > header b { font-size: 26px; font-weight: 900; letter-spacing: -.02em; line-height: 1.2; }
@@ -128,7 +134,7 @@
 }
 /* Mobil klavye açıkken yazışmaya yer kalsın */
 @media (max-width: 820px) and (max-height: 520px) { #sahne { display: none; } #chat { grid-template-rows: auto minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { #balon, .yeni { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #balon, .yeni, #kose-yer > #kivrim { animation: none; } }
 
 /* Dar masaüstünde balon, girişteki Erkek kemerinin üstüne binmesin. */
 @media (min-width: 821px) and (max-width: 1140px) { [data-page="home"] #balon { display: none; } }

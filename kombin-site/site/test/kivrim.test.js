@@ -30,3 +30,22 @@ test("hazır cevap düğmesi: ürün adı görünür, kodlu metin gider, geçers
   assert.equal(text, "Seninki mi?");
   assert.deepEqual(actions, [{ type: "sor", metin: "MP1 bende", label: "Bu bende: Siyah Elbise, 699,99 TL" }, { type: "sor", metin: "Evet, olur", label: "Evet, olur" }]);
 });
+
+import { acceptsPhoto, storeBot } from '../src/kivrim.js';
+
+const origin = 'http://localhost:5173';
+
+test('only an unconfigured local store defaults to the local bot without credentials', () => {
+  const config = { url: '', apiKey: 'unused' };
+  assert.deepEqual(storeBot(config, origin), { url: 'http://127.0.0.1:3000/chat', apiKey: '' });
+  assert.equal(storeBot(config, 'https://shop.invalid'), config);
+  const custom = { url: 'https://other.invalid/chat' };
+  assert.equal(storeBot(custom, origin), custom);
+});
+
+test('image transport never follows a remote custom or Langflow connection', () => {
+  const allowed = url => acceptsPhoto({ mode: 'custom', url }, origin);
+  for (const url of ['http://localhost:3000', 'http://127.0.0.1:3000/chat']) assert.ok(allowed(url));
+  for (const url of ['https://other.invalid/chat', 'http://localhost:3001', 'http://localhost:3000/other', 'invalid']) assert.ok(!allowed(url));
+  assert.equal(acceptsPhoto({ mode: 'run', url: 'http://localhost:3000' }, origin), false);
+});

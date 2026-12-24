@@ -183,7 +183,7 @@ function neden(result, ek) {
   const yeniler = new Set(result.gorunum.missing.map((p) => p.color.toLocaleLowerCase('tr-TR')));
   const sevilen = e.explicit.filter((r) => yeniler.has(r)), gecmis = e.history.filter((r) => yeniler.has(r));
   return [
-    ek.owned.includes(result.anchor) && 'Ana parça dolabından, ek tutara girmedi.',
+    ek.owned.includes(result.gorunum.existing[0].code) && 'Ana parça dolabından, ek tutara girmedi.',
     `Renkler: ${say(e.palette)}.`,
     sevilen.length && `${buyuk(say(sevilen))} sevdiğini söylemiştin.`,
     gecmis.length && `${buyuk(say(gecmis))} alışveriş geçmişinde öne çıkıyor.`,
@@ -195,7 +195,7 @@ export function bitir(response, result, input, ek) {
   if (!result.gorunum) return response;
   if (result.yigin) { ek.stack = result.yigin; ek.haric = ek.haric.slice(0, result.yigin.length); }
   else {
-    if (ek.stack.length && ek.stack[0][0].code !== result.anchor) gecmisiSil(ek);
+    if (ek.stack.length && ek.stack[0][0].code !== result.gorunum.existing[0].code) gecmisiSil(ek);
     const stack = remember(ek.stack, result.gorunum);
     if (stack !== ek.stack) { ek.stack = stack; ek.haric = [...ek.haric, input.exclude].slice(-stack.length); }
   }

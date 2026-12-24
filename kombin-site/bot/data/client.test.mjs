@@ -129,6 +129,64 @@ test('network failures and malformed JSON/records fail closed',async()=>{
     const {client}=create(handler);await assert.rejects(client.search(),e=>e.code==='DATA_DOWN');
   }
 });
+test('malformed products and ambiguous variant identities fail the whole page',async()=>{
+  const row=product(2), [v]=row.sizes;
+  for(const patch of [
+    {groupcode:[code(2)]},{name:' '},{gender:'other'},{product_type:''},{color:' '},
+    {stock_count:-1},{sizes:[]},{sizes:[{...v,item_id:' '}]},{sizes:[{...v,size:''}]},
+    {sizes:[v,{...v,size:'39'}]},
+    {sizes:[v,{...v,item_id:'other',in_stock:false,stock_count:0}]},
+  ]){
+    const {client}=create(()=>res(page([{...row,...patch}])));
+    await assert.rejects(client.search(),{code:'DATA_DOWN'});
+  }
+  const {client}=create(()=>res(page([row,{...product(4),sizes:[v]}])));
+  await assert.rejects(client.search(),{code:'DATA_DOWN'});
+});
+test('prices must be exact TRY amounts, and the original numeric price survives',async()=>{
+  for(const patch of [{currency:'USD'},{price:'19.99'},{price:null},{price:-1},{price:0.001},{price:1200.004},{price:1e15}]){
+    const {client}=create(()=>res(page([{...product(2),...patch}])));
+    await assert.rejects(client.byCodes([code(2)],{fresh:true}),{code:'DATA_DOWN'});
+  }
+  const {client}=create(()=>res(page([{...product(2),currency:'TRY',price:19.99}])));
+  assert.equal((await client.search({maxK:1999}))[0].price,19.99);
+  assert.deepEqual(await client.search({maxK:1998}),[]);
+});
+test('size filtering is exact and zero aggregate stock overrules a positive variant',async()=>{
+  const small=product(2), zero=product(4);
+  small.sizes[0].size='S';zero.stock_count=0;
+  const {client}=create(()=>res(page([small,zero])));
+  assert.deepEqual(await client.search({size:'s'}),[]);
+  assert.deepEqual((await client.search({size:'S'})).map(p=>p.groupcode),[code(2)]);
+  const [,soldOut]=await client.byCodes([code(2),code(4)],{fresh:true});
+  assert.equal(soldOut.in_stock,false);assert.equal(soldOut.sizes[0].in_stock,false);
+});
+test('code queries reject truncated, duplicated and unrelated rows without caching partial data',async()=>{
+  const a=product(2), b=product(4);
+  for(const body of [page([],1),page([a],2),page([a,product(5)]),page([a,{...b,groupcode:a.groupcode}]),
+    {...page([a]),offset:1},{...page([a]),limit:0}]){
+    const {client,calls}=create(()=>res(calls.length===1 ? body : page([b])));
+    await assert.rejects(client.byCodes([code(2),code(4)],{fresh:true}),{code:'DATA_DOWN'});
+    assert.deepEqual(await client.byCodes([code(2),code(4)]),[b]);
+  }
+});
+test('an older code lookup cannot undo fresh stock, and a failed refresh evicts stale rows',async()=>{
+  const pending=Promise.withResolvers();
+  const soldOut={...product(2),in_stock:false};
+  const {client,calls}=create(()=>{
+    if(calls.length===1) return pending.promise;
+    if(calls.length===2) return res(page([soldOut]));
+    if(calls.length===3) return res({},503);
+    return res(page([]));
+  });
+  const earlier=client.byCodes([code(2)]);
+  await client.byCodes([code(2)],{fresh:true});
+  pending.resolve(res(page([product(2)])));await earlier;
+  assert.equal((await client.byCodes([code(2)]))[0].in_stock,false);
+  await assert.rejects(client.byCodes([code(2)],{fresh:true}),{code:'DATA_DOWN'});
+  assert.deepEqual(await client.byCodes([code(2)]),[]);
+  assert.equal(calls.length,4);
+});
 test('catalog TTL expires at 60 seconds',async()=>{
   let now=0,calls=0;
   const client=createDataClient({now:()=>now,fetchImpl:async()=>{calls++;return res(page([product(2)]));}});
@@ -160,6 +218,36 @@ test('consent checked on every call; revoked consent cannot return cached colors
   consent=false;assert.deepEqual(await client.getProfile('u_1001'),blank);
   consent=true;await client.getProfile('u_1001');assert.equal(calls.filter(c=>c.opts.method==='POST').length,2);
   clock=300000;await client.getProfile('u_1001');assert.equal(calls.filter(c=>c.opts.method==='POST').length,3);
+});
+test('revocation cancels in-flight history and prevents it from repopulating the profile cache',async()=>{
+  const started=Promise.withResolvers(), delayed=Promise.withResolvers();
+  let consent=true,posts=0;
+  const {client}=create(c=>{
+    if(c.url.pathname.endsWith('/attributes'))return res({gdpr_optin:consent});
+    if(c.opts.method==='POST'){
+      posts++;started.resolve();
+      return posts===1 ? delayed.promise : res({events:{}});
+    }
+    return res(page([product(2),product(5)]));
+  });
+  const first=client.getProfile('u_1001');
+  await started.promise;consent=false;
+  assert.deepEqual(await client.getProfile('u_1001'),blank);
+  delayed.resolve(res({events:{product_detail_page_view:[event(2),event(5)]}}));
+  assert.deepEqual(await first,blank);
+  consent=true;assert.deepEqual(await client.getProfile('u_1001'),blank);
+  assert.equal(posts,2);
+});
+test('order-only returns suppress matching lines and views, malformed negatives never boost evidence',()=>{
+  const events={purchase:[event(2,{event_group_id:'a'}),event(5,{event_group_id:'b'})],
+    product_detail_page_view:[event(2),event(5)]};
+  for(const order_return of [[{event_group_id:'a',timestamp:date}], [event(2)],
+    [event(2,{timestamp:null})],[event(2,{product_id:[code(2)]})],{}]){
+    assert.deepEqual(profileFromHistory({...events,order_return},fixture),blank);
+  }
+  const repurchased={...events,order_return:[{event_group_id:'a',timestamp:date}],
+    purchase:[...events.purchase,event(2,{event_group_id:'other'})]};
+  assert.deepEqual(profileFromHistory(repurchased,fixture).colors,['Lacivert']);
 });
 test('profile data failure never blocks shopping',async()=>{
   const {client,calls}=create(c=>c.url.pathname.endsWith('/attributes')?res({gdpr_optin:true}):res({},500));
