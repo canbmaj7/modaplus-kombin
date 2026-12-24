@@ -64,7 +64,7 @@ function nearest(index, ref) {
 }
 
 // Snapshot filters only: the caller must revalidate the ordered codes with B.
-export async function visualSearch({ image, code, type, group, color, size, maxK, exclude = [] }) {
+export async function visualSearch({ image, code, type, group, color, size, maxK, exclude = [], describe, describeOnly = false }) {
   if ((image == null) === (code == null) || (maxK != null && !Number.isSafeInteger(maxK))) throw unavailable();
   const upload = image == null ? null : await encode(image);
   const index = new DatabaseSync(process.env.KIVRIM_EMBEDDINGS || new URL('output/embeddings.sqlite', local), { readOnly: true });
@@ -78,8 +78,8 @@ export async function visualSearch({ image, code, type, group, color, size, maxK
     const ref = vector(upload ?? source.embedding);
     const hash = upload ? createHash('sha256').update(image).digest('hex') : source.img_sha256;
     let age;
-    if (!upload || type == null) {
-      const origin = catalog.prepare('SELECT product_type, target_group, age_group FROM products WHERE groupcode=?')
+    if (!upload || type == null || describe) {
+      const origin = catalog.prepare('SELECT product_type, target_group, age_group, color FROM products WHERE groupcode=?')
         .get(code ?? nearest(index, ref));
       if (!origin) throw unavailable();
       if (!upload) {
@@ -87,7 +87,13 @@ export async function visualSearch({ image, code, type, group, color, size, maxK
         group = origin.target_group;
         age = origin.age_group;
       }
-      type = origin.product_type;
+      type ??= origin.product_type;
+      if (upload && describe) {
+        // Only coarse traits survive this request. A neighbor is not the user's SKU.
+        group ??= origin.target_group;
+        describe({ type, group, color: origin.color });
+        if (describeOnly) return [];
+      }
     }
 
     const candidates = catalog.prepare(`SELECT p.groupcode, p.color FROM products p

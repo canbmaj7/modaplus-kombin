@@ -4,7 +4,7 @@ const neutral = new Set(['siyah', 'beyaz', 'bej', 'krem', 'gri', 'lacivert', 'vi
 const metal = new Set(['altin', 'gumus', 'bronz', 'metalik', 'bakir']);
 const occasionHints = {
   ofis: /klasik|duz|loafer|babet|sade/,
-  davet: /topuklu|tasli|inci|parlak/,
+  davet: /klasik|loafer|oxford|topuklu|tasli|inci|parlak/,
   gunluk: /duz|spor|gunluk|babet/,
   spor: /spor|sneaker|kosu/,
 };
