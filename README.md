@@ -1,8 +1,21 @@
-# Modi — ModaPlus stil asistanı
+# Modi — ModaPlus stil asistanı | Insider One AI Weekend
+
+**Insider One AI Weekend** hackathon'unda dört kişilik ekiple geliştirildi: Ahmet Can Otlu, Hüseyin Emre Gümüş, Sahra Yağmur ve Ömer Balaban.
 
 Modi, ModaPlus mağazasında müşterinin seçtiği parçayı sabit tutup stokta olan tamamlayıcı ürünleri önerir. Bütçe, beden ve renk sınırlarına göre bir kombin kurar; kullanıcı isterse kalan parçaları değiştirmeden yalnızca seçtiği parçaya alternatif bulur.
 
-[![Modi’nin askılı kombin ekranı: elbise ve kolye sabit, 38 numara ayakkabı değişmiş](docs/demo/modi.jpg)](docs/demo/modi.mp4)
+![Modi elbiseye uygun ayakkabı ve kolye öneriyor, sonra yalnızca ayakkabıyı daha ucuzuyla değiştiriyor](docs/demo/modi.gif)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/demo/urun-sayfasi.png" alt="Elbise sayfasında Modi’ye sor düğmesi ve Modi’nin kombin daveti" /></td>
+    <td width="50%"><img src="docs/demo/kombin.png" alt="Askıda elbise, ayakkabı ve kolyeden oluşan kombin; yanında sohbet" /></td>
+  </tr>
+  <tr>
+    <td>Ürün sayfasında Modi’ye sor</td>
+    <td>Kombin askıda, tutarı altında</td>
+  </tr>
+</table>
 
 **[18 saniyelik demoyu izle (MP4)](docs/demo/modi.mp4)** · Kayıt yerel mağazada alındı. Etkinlik ürün fotoğrafları yerine temsili illüstrasyonlar kullanıldı.
 
@@ -62,4 +75,13 @@ node kombin-site/bot/server.mjs --local
 
 [Görsel arama gereksinimleri](kombin-site/bot/engine/README.md) · [Chat API sözleşmesi](kombin-site/docs/chatbot.md) · [Katalog API uçları](kombin-api/docs/api.md)
 
-> ModaPlus Kombin Hackathon’u için geliştirildi. Ürün görselleri yalnızca etkinlik kapsamında kullanılabilir; etkinlik reposunu veya katalog dosyalarını herkese açık paylaşmayın. Kullanıcılar ve hareketleri kurgusaldır; fiyat ve stoklar demo verisidir.
+## Ekip
+
+| İsim | GitHub |
+| --- | --- |
+| Ahmet Can Otlu | [@canbmaj7](https://github.com/canbmaj7) |
+| Hüseyin Emre Gümüş | [@emregms](https://github.com/emregms) |
+| Sahra Yağmur | [@shrygmr](https://github.com/shrygmr) |
+| Ömer Balaban | [@balabanom](https://github.com/balabanom) |
+
+> Insider One AI Weekend için geliştirildi. Ürün görselleri yalnızca etkinlik kapsamında kullanılabilir; etkinlik reposunu veya katalog dosyalarını herkese açık paylaşmayın. Kullanıcılar ve hareketleri kurgusaldır; fiyat ve stoklar demo verisidir.
