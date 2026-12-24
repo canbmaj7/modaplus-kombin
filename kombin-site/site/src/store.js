@@ -5,6 +5,7 @@ import { INFO, STEPS, careFor, orderStep, sizeTable } from "./bilgi.js";
 import { shopApi } from "./api.js";
 import { fromApi, switchUser } from "./oturum.js";
 import { kuponHesapla, normalizeCode } from "./kupon.js";
+import { benzerler, gecmiseEkle, gecmiseGore } from "./oneri.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -21,6 +22,9 @@ const SWATCH = {
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? []; } catch { return []; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let products = [], byCode = new Map(), favs = read("shop-favs"), cart = read("shop-cart"), orders = read("shop-orders"), toastTimer;
+let gecmis = read("modi-gecmis"); // gezilen ürünler ve türler, yalnızca bu tarayıcıda
+const sinyal = () => ({ gecmis, favs, cart });
+function gezildi(kayit) { gecmis = gecmiseEkle(gecmis, kayit); write("modi-gecmis", gecmis); }
 
 const parseHash = () => {
   // Smart Recommender ürün adreslerinin sonuna "#ins_sr=..." ekler; rotaya karışmasın.
@@ -59,7 +63,7 @@ const heart = (p) => `<button class="fav" data-fav="${p.code}" aria-pressed="${f
 const sizeButtons = (p, attr) => p.sizes.map((s) =>
   `<button ${attr}="${esc(s)}" data-code="${p.code}" ${p.soldOut.includes(s) ? "disabled title='Tükendi'" : ""}>${esc(s)}</button>`).join("");
 
-const card = (p) => `
+const card = (p, neden) => `
   <article class="card">
     <div class="photo">
       <a href="#/urun/${p.code}" tabindex="-1" aria-hidden="true"><img src="${p.image}" alt="" loading="lazy"></a>
@@ -69,6 +73,7 @@ const card = (p) => `
     <a class="card-info" href="#/urun/${p.code}">
       <span class="name">${esc(p.name)}</span>
       ${price(p)}
+      ${typeof neden === "string" ? `<span class="neden">${esc(neden)}</span>` : ""}
       <span class="color"><i style="background:${SWATCH[p.color]}"></i>${esc(p.color)}</span>
     </a>
   </article>`;
@@ -78,6 +83,32 @@ const row = (title, list, href) => `
     <div class="shelf-head"><h2>${title}</h2>${href ? `<a href="${href}">Tümünü gör</a>` : ""}</div>
     <div class="grid">${list.map(card).join("")}</div>
   </section>`;
+// Modi'nin rafı: her ürünün altında neden önerildiği yazar.
+const modiRaf = (title, alt, list, { href, temizle } = {}) => !list.length ? "" : `
+  <section class="modi-raf" aria-label="${title}">
+    <div class="modi-yan">
+      <div><h2>${title}</h2><p>${alt}</p></div>
+      <div class="modi-dugme"><button data-kaydir="-1" aria-label="Önceki öneriler" disabled><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-kaydir="1" aria-label="Sonraki öneriler"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        ${href ? `<a href="${href}">Tümünü gör</a>` : ""}${temizle ? '<button id="gecmis-temizle">Geçmişimi temizle</button>' : ""}</div>
+      <img class="modi-bas" src="/maskot/kivrim.webp" alt="">
+    </div>
+    <div class="modi-serit">${list.map(({ p, neden }) => card(p, neden)).join("")}</div>
+  </section>`;
+// Şerit sona gelince ok söner; ürünlerin hepsi sığıyorsa oklar hiç görünmez.
+function oklar() {
+  document.querySelectorAll(".modi-raf").forEach((r) => {
+    const s = r.querySelector(".modi-serit"), [geri, ileri] = r.querySelectorAll("[data-kaydir]"), son = s.scrollWidth - s.clientWidth;
+    geri.hidden = ileri.hidden = son < 4;
+    geri.disabled = s.scrollLeft < 4;
+    ileri.disabled = s.scrollLeft > son - 4;
+  });
+}
+function modiAnaSayfa() {
+  const list = gecmiseGore(products, byCode, sinyal());
+  if (list.length) return modiRaf("Modi'nin önerileri", "Gezdiğin ürünlere bakıp senin için seçtim.", list, { temizle: gecmis.length > 0 });
+  return modiRaf("Modi'nin önerileri", "Birkaç ürüne bak, buradakileri sana göre değiştireyim.",
+    ["MP900026", "MP900003", "MP900054", "MP900101"].map((c) => byCode.get(c)).filter(Boolean).map((p) => ({ p, neden: "Yanına kombin kurması kolay" })));
+}
 const pick = (test, n = 4) => { const out = []; for (const p of products) if (test(p) && !out.some((x) => x.type === p.type) && out.push(p) === n) break; return out; };
 
 // ---------- Sayfalar ----------
@@ -86,14 +117,17 @@ function home() {
     <a class="panel-link ${cls}" href="${href}"><img src="/urunler/${code}.webp" alt=""><span><b>${label}</b>${sub}</span></a>`;
   return `
     <section class="hero">
-      ${panel("#/kadin", "p-sand", 900026, "Kadın", "Ceketler, elbiseler, trikolar")}
-      ${panel("#/erkek", "p-steel", 900101, "Erkek", "Blazerlar, gömlekler, kazaklar")}
+      <picture><source media="(max-width: 820px)" srcset="/vitrin/arka-mobil.webp"><img class="hero-arka" src="/vitrin/arka.webp" alt="" fetchpriority="high"></picture>
+      <a class="kemer sol" href="#/kadin"><i><img src="/urunler/900026.webp" alt=""></i><b>Kadın</b></a>
+      <a class="kemer sag" href="#/erkek"><i><img src="/urunler/900101.webp" alt=""></i><b>Erkek</b></a>
+      <div class="hero-soz"><h1>Bir parça seç, kombinini Modi kursun</h1><button class="btn" id="modi-ac">Modi ile kombin kur</button></div>
     </section>
+    ${modiAnaSayfa()}
     ${row("Yeni sezon kadın", pick((p) => p.category === "kadin"), "#/kadin")}
     <section class="trio">
-      ${panel("#/kadin?tip=Elbise", "p-mint", 900056, "Elbise", "Keşfet")}
-      ${panel("#/erkek?tip=Jean", "p-sky", products.find((p) => p.category === "erkek" && p.type === "Jean").code.slice(2), "Jean", "Keşfet")}
-      ${panel("#/aksesuar?tip=Çanta", "p-clay", products.find((p) => p.type === "Çanta").code.slice(2), "Çanta", "Keşfet")}
+      ${panel("#/kadin?tip=Elbise", "p-mint", 900056, "Elbise", "")}
+      ${panel("#/erkek?tip=Jean", "p-sky", products.find((p) => p.category === "erkek" && p.type === "Jean").code.slice(2), "Jean", "")}
+      ${panel("#/aksesuar?tip=Çanta", "p-clay", products.find((p) => p.type === "Çanta").code.slice(2), "Çanta", "")}
     </section>
     ${row("Yeni sezon erkek", pick((p) => p.category === "erkek"), "#/erkek")}
     <a class="band" href="#/indirim"><b>Seçili ürünlerde indirim</b><span>İndirimdeki ${products.filter((p) => p.oldPrice).length} ürünü gör</span></a>
@@ -164,7 +198,8 @@ const notifyBox = (p) => p.soldOut.length ? `
     </form></details>` : "";
 
 function detail(p) {
-  const related = products.filter((x) => x.code !== p.code && x.category === p.category && x.type === p.type && x.gender === p.gender).slice(0, 4);
+  const benzer = benzerler(p, products, byCode, sinyal(), { para: (n) => `${n.toLocaleString("tr-TR")} TL` });
+  const gezilen = gecmis.some((g) => g.c !== p.code) ? gecmiseGore(products, byCode, { ...sinyal(), gecmis: gecmis.filter((g) => g.c !== p.code) }, { adet: 4, haric: [p.code, ...benzer.map((x) => x.p.code)] }) : [];
   return `
     <div class="crumbs"><a href="#/">Ana sayfa</a> / <a href="#/${p.category}">${CATS[p.category]}</a> / <a href="#/${p.category}?tip=${encodeURIComponent(p.type)}">${esc(p.type)}</a></div>
     <div class="pdp">
@@ -182,14 +217,15 @@ function detail(p) {
         <div class="sizes" id="sizes">${sizeButtons(p, "data-size")}</div>
         ${notifyBox(p)}
         <button class="btn wide" id="add" data-code="${p.code}">Sepete ekle</button>
-        <button class="btn line wide" data-ask="${p.code}">Bu ürünü asistana sor</button>
+        <button class="btn line wide" data-ask="${p.code}">Bu ürünü Modi'ye sor</button>
         <details open><summary>Ürün açıklaması</summary><p>${esc(p.description)}</p></details>
         ${sizeDetails(p)}
         ${p.category === "aksesuar" ? "" : `<details><summary>Bakım</summary><p>${careFor(p)}</p></details>`}
         <details><summary>Teslimat ve iade</summary><p>1.000 TL ve üzeri siparişlerde kargo ücretsizdir. Ürünler teslimden sonra 30 gün içinde iade edilebilir. <a href="#/bilgi/teslimat">Teslimat</a> ve <a href="#/bilgi/iade">iade koşulları</a></p></details>
       </div>
     </div>
-    ${related.length ? row("Benzer ürünler", related, `#/${p.category}?tip=${encodeURIComponent(p.type)}`) : ""}`;
+    ${modiRaf("Modi'nin önerileri: buna benzeyenler", "Rengi, tarzı ve fiyatı bu ürüne en yakın parçalar.", benzer, { href: `#/${p.category}?tip=${encodeURIComponent(p.type)}` })}
+    ${modiRaf("Gezdiklerine göre", "Daha önce baktıklarını da unutmadım.", gezilen)}`;
 }
 
 function cartPage() {
@@ -306,6 +342,8 @@ function setUser(next) {
   const s = switchUser(next);
   ({ cart, favs, orders } = s);
   for (const [k, v] of Object.entries({ "shop-user": s.user, "shop-cart": cart, "shop-favs": favs, "shop-coupon": s.coupon, "shop-orders": orders })) write(k, v);
+  gecmis = [];
+  write("modi-gecmis", gecmis); // başka hesabın gezdikleri karışmasın
   updateCounts();
   render();
 }
@@ -428,6 +466,7 @@ function render(scroll = true) {
 
   const open = [...document.querySelectorAll("#filters details[open] summary")].map((s) => s.textContent);
   $("view").innerHTML = html;
+  oklar();
   if (!scroll) document.querySelectorAll("#filters details").forEach((d) => { if (open.includes(d.firstElementChild.textContent)) d.open = true; });
   document.body.dataset.page = page ?? "home";
   document.title = `${title} | modaplus`;
@@ -437,6 +476,9 @@ function render(scroll = true) {
     $("q").value = page === "ara" ? arg ?? "" : "";
     $("toast").classList.remove("show");
     trackPage(tracked);
+    const tipler = params.getAll("tip");
+    if (page === "urun" && byCode.has(arg)) gezildi({ c: arg });
+    else if (CATS[page] && tipler.length === 1) gezildi({ k: page, tip: tipler[0] });
   }
 }
 
@@ -473,12 +515,17 @@ export function startStore(list) {
     `<div><b>${CATS[k]}</b>${typesOf(k).slice(0, 6).map((t) => `<a href="#/${k}?tip=${encodeURIComponent(t)}">${t}</a>`).join("")}</div>`).join("")
     + `<div><b>Yardım</b>${Object.entries(INFO).map(([k, [t]]) => `<a href="#/bilgi/${k}">${t}</a>`).join("")}<a href="#/siparis-takip">Sipariş takibi</a><a href="#/hesabim">Siparişlerim</a></div>`;
 
+  document.addEventListener("scroll", (e) => { if (e.target.classList?.contains("modi-serit")) oklar(); }, { capture: true, passive: true });
+  addEventListener("resize", oklar);
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (e.target.closest("#menu a")) document.activeElement?.blur();
     if (!b) return;
     const d = b.dataset;
-    if (d.fav) {
+    if (b.id === "modi-ac") $("chat-fab").click();
+    else if (d.kaydir) { const s = b.closest(".modi-raf").querySelector(".modi-serit"); s.scrollBy({ left: d.kaydir * s.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
+    else if (b.id === "gecmis-temizle") { gecmis = []; write("modi-gecmis", gecmis); render(false); toast("Gezinme geçmişin silindi."); }
+    else if (d.fav) {
       favs = favs.includes(d.fav) ? favs.filter((c) => c !== d.fav) : [...favs, d.fav];
       write("shop-favs", favs);
       updateCounts();

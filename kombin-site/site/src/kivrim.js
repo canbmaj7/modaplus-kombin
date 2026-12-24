@@ -1,4 +1,4 @@
-// Kıvrım'ın sahnesi: sayfada tek 3B maskot vardır; sağ alttaki köşe ile stil sayfası arasında aynı kutu taşınır.
+// Modi'nin sahnesi (kod adı: kivrim): sayfada tek 3B maskot vardır; sağ alttaki köşe ile stil sayfası arasında aynı kutu taşınır.
 // Model sonradan yüklenir. WebGL yoksa ya da model gelmezse kutudaki duran resim kalır.
 export function createKivrim(kutu) {
   let maskot = null, yukleme = null, sayac = 0, adimlar = ["bekle"];

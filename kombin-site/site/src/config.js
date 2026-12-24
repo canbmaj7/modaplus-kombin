@@ -3,8 +3,8 @@ const KEY = "shop-bot-config";
 
 export const defaults = {
   // Yerelde bot/server.mjs 3000 portunda çalışır; admin sayfasından değiştirilebilir.
-  url: /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? "") ? "http://localhost:3000/chat" : "", apiKey: "", title: "Kıvrım",
-  welcome: "Merhaba, ben Kıvrım. Sevdiğin bir parçayı seç, yanına yakışanları askıya asayım.",
+  url: /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname ?? "") ? "http://localhost:3000/chat" : "", apiKey: "", title: "Modi",
+  welcome: "Merhaba, ben Modi. Sevdiğin bir parçayı seç, yanına yakışanları askıya asayım.",
 };
 
 export const loadConfig = () => ({ ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") });

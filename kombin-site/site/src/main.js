@@ -14,5 +14,5 @@ if (!hasTag) {
 
 const products = await (await fetch("/products.json")).json();
 startStore(products);
-startChat(products); // Kıvrım: sağ alttaki köşe ve stil sayfası.
+startChat(products); // Modi: sağ alttaki köşe ve stil sayfası.
 startInsider();
