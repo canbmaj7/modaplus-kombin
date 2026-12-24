@@ -73,8 +73,33 @@ test('existing store v1: product search, product page info, outfit clarification
   }
   assert.match(await ask('MP10025 hakkında bilgi verir misin?', { product: 'MP10025' }), /Stoktaki bedenler/);
   assert.match(await ask('MP10500 ofis için kombinle, ek 2.000 TL, siyah istemiyorum'), /Ayakkabı numaran/);
-  assert.match(await ask('38'), /MP10500 sabit.*MP33532.*MP48755/);
-  assert.match(await ask('Sadece ayakkabıyı ucuzlat'), /MP10500 sabit.*MP22504.*MP48755.*800 TL/);
+  const first = await ask('38');
+  assert.match(first, /^MP10500 sabit/);
+  const actions = reply => [...reply.matchAll(/\[\[sepet:(MP\d+):([^\]]+)\]\]/g)].map(([, code, size]) => [code, size]);
+  assert.deepEqual(actions(first), [['MP33532', '38'], ['MP48755', 'Standart']]);
+
+  // FashionCLIP isteğe bağlıdır. Sıralamadan bağımsız olarak yalnız ayakkabı değişmeli.
+  const swapped = await ask('Sadece ayakkabıyı ucuzlat');
+  assert.match(swapped, /^MP10500 sabit/);
+  const parts = actions(swapped);
+  assert.equal(parts.length, 2);
+  const [[code, size], necklace] = parts;
+  assert.deepEqual(necklace, ['MP48755', 'Standart']);
+  assert.notEqual(code, 'MP33532');
+  assert.equal(size, '38');
+  const [before, after, fixed] = await catalog.data.byCodes(['MP33532', code, 'MP48755'], { fresh: true });
+  assert.equal(after.groupcode, code);
+  assert.equal(after.product_type, 'Ayakkabı');
+  assert.equal(after.gender, 'kadin');
+  assert.notEqual(after.color, 'Siyah');
+  assert.ok(after.in_stock && after.sizes.some(v => v.size === size && v.in_stock && v.stock_count > 0));
+  const priceK = p => Math.round(p.price * 100);
+  assert.ok(catalog.matches({ ...after, code, size, priceK: priceK(after) }));
+  const savedK = priceK(before) - priceK(after);
+  const extraK = priceK(after) + priceK(fixed);
+  assert.ok(savedK > 0 && extraK <= 200000);
+  assert.ok(swapped.includes(`ek tutar ${(extraK / 100).toLocaleString('tr-TR')} TL`));
+  assert.ok(swapped.includes(`Tasarrufun ${(savedK / 100).toLocaleString('tr-TR')} TL.`));
   assert.doesNotMatch(await ask('0 TL tişört arıyorum'), /MP\d+|\[\[/);
 });
 
