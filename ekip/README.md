@@ -4,17 +4,22 @@
 
 ## Kurulum
 
-Node.js 24 ya da üzeri gerekir. Görseller bu repoda yok; etkinlik reposunu (`deploy-1-21`) indirdiğin klasörden kopyala:
+Node.js 24 ya da üzeri gerekir.
 
-    git clone https://github.com/canbmaj7/modaplus-kombin.git
-    cd modaplus-kombin
-    cp -r <etkinlik-reposu>/data/catalog/images data/catalog/
-    cp -r <etkinlik-reposu>/kombin-site/site/public/urunler kombin-site/site/public/
-    cd kombin-site
+    gh repo clone canbmaj7/modaplus-kombin
+    cd modaplus-kombin/kombin-site
     npm install
     cp .env.example .env
 
-`.env` içine `LLM_API_KEY` (Can'dan elden al) ve `DATA_API_URL=http://localhost:8080/api/v1` yaz.
+Ürün görselleri `git pull` yavaşlamasın diye kodun içinde değil, Releases bölümünde (yaklaşık 600 MB, bir kez indirilir). `modaplus-kombin` klasöründe:
+
+    gh release download gorseller -p gorseller.zip
+    unzip -q gorseller.zip -d data/catalog
+    cp -r data/catalog/images kombin-site/site/public/urunler
+
+Etkinlik reposu (`deploy-1-21`) sende varsa indirmeden oradan kopyala: `data/catalog/images` ve `kombin-site/site/public/urunler`.
+
+`.env` içine `LLM_API_KEY` (kendi key'in) ve `DATA_API_URL=http://localhost:8080/api/v1` yaz.
 
 İki ayrı terminalde:
 
@@ -68,4 +73,4 @@ Herkes önce sahte veri döndüren halini push eder; kimse kimseyi beklemez.
 
 Herkesin kendi dosyası var: `ekip/<isim>.md`. Yalnızca kendi dosyana yaz, işe başlarken hepsini oku.
 
-Bu repo private kalmalı; ürün görselleri yalnızca etkinlikte kullanılabilir.
+Bu repo herkese açık: key'i koda, notlara ya da commit'e yazma. Ürün görselleri yalnızca etkinlikte kullanılabilir.

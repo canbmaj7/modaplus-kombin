@@ -9,3 +9,4 @@ dist/
 
 # Ürün görselleri: etkinlik reposundan kopyalanır, buraya eklenmez
 *.webp
+*.zip
