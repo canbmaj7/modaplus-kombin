@@ -1,5 +1,15 @@
 import { loadEnvFile } from 'node:process';
 
+export const urunKodu = p => p?.groupcode ?? p?.kod ?? p?.code;
+export const gecerliKod = s => typeof s === 'string' && /^MP\d{1,15}$/.test(s);
+export const gecerliBeden = s => typeof s === 'string' && /^[\p{L}\p{N} .\/-]{1,24}$/u.test(s) && !!s.trim();
+export const kurus = tl => typeof tl === 'number' && tl >= 0 && Number.isSafeInteger(Math.round(tl * 100)) ? Math.round(tl * 100) : null;
+
+export function stokluBedenler(p) {
+  if (p?.in_stock === false || !Array.isArray(p?.sizes)) return [];
+  return p.sizes.filter(s => s?.in_stock === true && (s.stock_count === undefined || s.stock_count > 0) && gecerliBeden(s.size)).map(s => s.size);
+}
+
 const properties = {
   ortam: { type: ['string', 'null'], description: 'Kullanım ortamı, örneğin ofis veya davet.' },
   butce: { type: ['number', 'null'], minimum: 0, description: 'Açıkça belirtilen üst sınır, TL cinsinden.' },
@@ -15,7 +25,7 @@ Beden ve ayakkabı numarası bütçe değildir. 2.000 TL = 2000, açıkça veril
 Örnek: “Ofis için 38 numara ayakkabı” → {"ortam":"ofis","butce":null,"renk":null,"kime":null,"parca":"ayakkabı"}.`;
 
 let ayarlarYuklendi = false;
-function sunucuAyarlari() {
+export function sunucuAyarlari() {
   if (!ayarlarYuklendi) {
     try {
       loadEnvFile(new URL('../.env', import.meta.url));

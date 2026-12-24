@@ -113,3 +113,102 @@ test('motor yokken yanıt ürün uydurmaz, açık bütçeyi sonraki tura taşır
   assert.match(next.text, /2\.000 TL/);
   assert.doesNotMatch(next.text, /sepet:/);
 });
+
+const aday = (groupcode, color, size, price, stock_count = 1) => ({
+  groupcode, color, price, sizes: [{ size, in_stock: true, stock_count }],
+});
+const ayakkabi = { kod: 'MP990002', beden: '38' };
+const kolye = { kod: 'MP990003', beden: 'Standart' };
+function eskiKombin() {
+  return {
+    adaylar: async () => [
+      aday('MP990001', 'Mavi', 'Standart', 1500), aday('MP990002', 'Bej', '38', 1200),
+      aday('MP990003', 'Altın', 'Standart', 450), aday('MP990004', 'Siyah', '38', 900),
+      aday('MP990005', 'Gri', '38', 850, 0), aday('MP990006', 'Gri', '39', 840),
+    ],
+    kontrolEt: async () => ({ gecerli: true }),
+    yedekKombin: async () => ({ parcalar: [ayakkabi, kolye] }),
+  };
+}
+
+test('eski motor: sepetten sabit kod, renk/beden/stoğa göre süzme ve doğrulanmış yedek', async t => {
+  let sunulan, kontrol, istek;
+  const kombin = eskiKombin();
+  kombin.kontrolEt = async value => { kontrol = value; return { gecerli: true }; };
+  const { ask } = await fixture(t, {
+    kombin,
+    llm: async (request, products) => {
+      istek = request;
+      sunulan = products.map(p => p.groupcode);
+      return { parcalar: [{ kod: 'MP990005', beden: '38' }] };
+    },
+  });
+  const { text, meta } = await ask('Sepetimdeki ürüne ofis için 2.000 TL, siyah olmasın. 38 numara.', {
+    context: { stylist_v: 2, product: 'MP100', cart: [{ code: 'MP990001' }] },
+  });
+  assert.equal(istek.parca, 'MP990001');
+  assert.deepEqual(sunulan, ['MP990002', 'MP990003']);
+  assert.deepEqual(kontrol, { parcalar: [ayakkabi, kolye] });
+  assert.equal(meta.status, 'ok');
+  assert.equal(meta.remainingK, 35000);
+  assert.match(text, /\[\[kombin:MP990002:38,MP990003:Standart\]\]/);
+  assert.match(text, /\[\[sepet:MP990002:38\]\]/);
+  assert.doesNotMatch(text, /toplam|MP990005/);
+});
+
+test('eski motor: bir kuruş aşım, yanlış beden, tekrar veya son kontrol hatasında işlem çıkmaz', async t => {
+  const kombin = eskiKombin();
+  const { ask } = await fixture(t, { kombin });
+  const over = await ask('MP990001 için 1.649,99 TL');
+  assert.equal(over.meta.status, 'no_match');
+  for (const parcalar of [[{ ...ayakkabi, beden: '39' }], [ayakkabi, ayakkabi], [ayakkabi, kolye]]) {
+    kombin.yedekKombin = async () => ({ parcalar });
+    kombin.kontrolEt = async () => ({ gecerli: parcalar[1] !== kolye });
+    const { text, meta } = await ask('MP990001 için 2.000 TL');
+    assert.equal(meta.status, 'no_match');
+    assert.doesNotMatch(text, /\[\[/);
+  }
+});
+
+test('eski motor: hediye profil kullanmaz; izinli yeni oturumda profil bir kez okunur', async t => {
+  const calls = [];
+  const { ask } = await fixture(t, { kombin: eskiKombin(), musteri: { musteriGetir: async id => { calls.push(id); } } });
+  const izinli = { user_id: 'u_1', context: { stylist_v: 2, personalize: true, product: 'MP990001' } };
+  await ask('Hediye için bir kombin', izinli);
+  assert.deepEqual(calls, []);
+  await ask('Ofis için bir kombin', { ...izinli, session_id: 'yeni' });
+  assert.deepEqual(calls, ['u_1']);
+});
+
+test('belirsiz sepet ve geçersiz bütçede model veya motor çağrılmaz', async t => {
+  let calls = 0;
+  const { ask } = await fixture(t, { resolve: () => { calls++; }, recommend: () => { calls++; } });
+  for (const message of ['Sepettekini kombinle', '38', '-150 TL', '100 TL veya 200 TL', '1.00 TL']) {
+    const { meta } = await ask(message, { context: { stylist_v: 2, cart: [{ code: 'MP1' }, { code: 'MP2' }] } });
+    assert.equal(meta.status, 'clarify', message);
+  }
+  assert.equal(calls, 0);
+});
+
+test('aynı oturumda ikinci işlem engellenir, tamamlanınca kilit kalkar', async t => {
+  const start = Promise.withResolvers(), finish = Promise.withResolvers();
+  const { ask } = await fixture(t, { recommend: async () => { start.resolve(); await finish.promise; return sonuc(); } });
+  const first = ask('MP990001 için kombin');
+  await start.promise;
+  let next;
+  try { next = await ask('Aynı ürün'); } finally { finish.resolve(); }
+  assert.equal(next.meta.status, 'error');
+  assert.equal((await first).meta.status, 'ok');
+  assert.equal((await ask('Merhaba')).meta.status, 'hello');
+});
+
+test('v2 motorunda belirsiz stok, geçersiz beden ve yasak renk başarı üretmez', async t => {
+  const result = sonuc();
+  const { ask } = await fixture(t, { recommend: async () => result });
+  for (const values of [{ in_stock: undefined }, { size: '38]]' }, { color: 'Siyah' }]) {
+    result.items[0] = { ...urun('MP990002', '38'), ...values };
+    const { text, meta } = await ask('Siyah olmasın');
+    assert.equal(meta.status, 'error');
+    assert.doesNotMatch(text, /\[\[/);
+  }
+});

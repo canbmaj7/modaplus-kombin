@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
-import { niyetCoz } from './intent.mjs';
+import { niyetCoz, norm } from './intent.mjs';
+import { gecerliKod, kurus, stokluBedenler, sunucuAyarlari, urunKodu } from './llm.mjs';
 import { kombinYaniti, netlestir, yanit } from './reply.mjs';
+export { istegiAyir } from './intent.mjs';
 
 const origins = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
 const kimlik = s => typeof s === 'string' && /^[\w-]{1,128}$/.test(s);
@@ -8,7 +10,7 @@ const ttl = 20 * 60 * 1000;
 
 function gecerli({ message, session_id, user_id, context } = {}) {
   return typeof message === 'string' && message.trim() && message.length <= 2000 &&
-    (session_id === undefined || kimlik(session_id)) && (user_id == null || kimlik(user_id)) &&
+    kimlik(session_id) && (user_id == null || (typeof user_id === 'string' && /^u_\d{1,16}$/.test(user_id))) &&
     (context === undefined || (context && typeof context === 'object' && !Array.isArray(context) &&
       (context.product == null || (typeof context.product === 'string' && /^MP\d{1,15}$/.test(context.product))) &&
       (context.cart === undefined || Array.isArray(context.cart))));
@@ -28,48 +30,101 @@ function birlestir(intent, context, last) {
   };
 }
 
+// Eski adaylar/kontrolEt sözleşmesi yalnızca ek parçaların fiyatını doğrular.
+async function eskiMotor(input, profile, kombin, sec) {
+  const istek = { ...input.istek, parca: input.code };
+  const products = await kombin.adaylar(istek, profile);
+  const byCode = new Map();
+  const avoid = new Set(input.exclude.map(norm));
+  for (const p of products) {
+    const code = urunKodu(p);
+    if (!gecerliKod(code) || code === input.code || avoid.has(norm(p.color)) || kurus(p.price) === null) continue;
+    const sizes = stokluBedenler(p).filter(s => !input.beden || s === input.beden || s === 'Standart');
+    if (!sizes.length) continue;
+    byCode.set(code, { ...p, sizes: p.sizes.filter(s => sizes.includes(s.size) && s.in_stock === true) });
+  }
+  if (!byCode.size) return null;
+
+  async function check(choice) {
+    const parts = choice?.parcalar;
+    if (!Array.isArray(parts) || parts.length < 1 || parts.length > 3) return null;
+    const used = new Set(), items = [];
+    let extraK = 0;
+    for (const part of parts) {
+      const p = byCode.get(part?.kod);
+      if (!p || used.has(part.kod) || !stokluBedenler(p).includes(part.beden)) return null;
+      used.add(part.kod);
+      extraK += kurus(p.price);
+      items.push({ code: part.kod, size: part.beden, in_stock: true });
+    }
+    if (!Number.isSafeInteger(extraK) || (input.budgetK !== null && extraK > input.budgetK)) return null;
+    const parcalar = items.map(({ code, size }) => ({ kod: code, beden: size }));
+    const verification = await kombin.kontrolEt({ parcalar });
+    return verification?.gecerli === true ? { status: 'ok', anchor: input.code, items, extraK } : null;
+  }
+
+  // Eski seçici isteğe bağlıdır. Varsayılan GPT çağrısı yalnızca niyet çıkarır.
+  if (sec) {
+    let choice;
+    try { choice = await sec(istek, [...byCode.values()]); } catch { /* Yedek de aynı kontrollerden geçer. */ }
+    const valid = await check(choice);
+    if (valid) return valid;
+  }
+  return check(await kombin.yedekKombin(istek, profile));
+}
+
 // Veri ve motor paketleri sunucuya ayrı enjekte edilir; test ürünü canlı yanıta girmez.
-export function createChatServer({ resolve, recommend, data = {}, now = Date.now } = {}) {
-  const sessions = new Map();
+export function createChatServer({ resolve, recommend, data = {}, kombin = {}, musteri = {}, llm, now = Date.now } = {}) {
+  const sessions = new Map(), pending = new Set();
+  const legacy = !recommend && ['adaylar', 'kontrolEt', 'yedekKombin'].every(k => typeof kombin[k] === 'function');
   async function chat({ message, session_id, user_id, context = {} }) {
     const v2 = context.stylist_v === 2;
     const izin = v2 && context.personalize === true && !!user_id;
-    const key = session_id && JSON.stringify([session_id, user_id ?? null, izin]);
+    const key = JSON.stringify([session_id, user_id ?? null, izin]);
     const time = now();
-    for (const [id, state] of sessions) if (state.expires <= time) sessions.delete(id);
+    for (const [id, state] of sessions) {
+      if (state.expires <= time || (state.session === session_id && id !== key)) sessions.delete(id);
+    }
     const last = sessions.get(key);
     function kaydet(input, result) {
       if (!key || sessions.get(key) !== last) return;
       sessions.delete(key);
       if (sessions.size >= 100) sessions.delete(sessions.keys().next().value);
       const { code, istek, beden, budgetK, scope, exclude } = input;
-      sessions.set(key, { code, istek, beden, budgetK, scope, exclude, result, expires: now() + ttl });
+      sessions.set(key, { session: session_id, code, istek, beden, budgetK, scope, exclude, result, expires: now() + ttl });
     }
 
-    const intent = await niyetCoz(message, resolve);
+    const intent = await niyetCoz(message, resolve, context);
     if (intent.action === 'hello') return yanit(v2, 'hello', 'Merhaba, ben Kıvrım. Bir parçayla başlayalım mı?');
-    if (intent.action === 'clarify') return yanit(v2, 'clarify', 'Yalnızca istediğin parçayı ve varsa bütçeni yazabilir misin?');
+    if (intent.action === 'clarify') return yanit(v2, 'clarify', intent.question);
     const input = birlestir(intent, context, last);
     if (['cheaper', 'swap'].includes(input.action) && !input.previous) {
       return yanit(v2, 'clarify', 'Önce bir kombin oluşturalım. Hangi parçayı sabit tutalım?');
     }
-    if (!recommend) {
+    if (!recommend && (!legacy || !input.code)) {
       if (!last?.result) kaydet(input, null);
       return netlestir(v2, input);
     }
+    if (legacy && input.scope === 'all') return yanit(v2, 'clarify', 'Şu an sadece ek tutarı doğrulayabiliyorum. Ek parçalar için bütçen nedir?');
+    if (legacy && input.action !== 'build') return yanit(v2, 'clarify', 'Tek parça değişimini doğrulayamıyorum. Yeni bir kombin ister misin?');
 
-    let profile = { colors: [], support: {}, source: 'context' };
-    if (izin && data.getProfile) {
-      try { profile = await data.getProfile(user_id) ?? profile; } catch { /* Geçmiş olmadan devam et. */ }
+    let profile = legacy ? { cinsiyet: null, yas: null, bedenler: {}, dolap: [], sonBakilanlar: [] }
+      : { colors: [], support: {}, source: 'context' };
+    if (izin && input.istek.kime !== 'hediye') {
+      try {
+        const p = legacy ? await musteri.musteriGetir?.(user_id) : await data.getProfile?.(user_id);
+        if (p && typeof p === 'object' && !Array.isArray(p)) profile = p;
+      } catch { /* Geçmiş olmadan devam et. */ }
     }
-    const result = await recommend({ ...input, profile, cart: context.cart ?? [] }, data);
+    const result = legacy ? await eskiMotor(input, profile, kombin, llm) ?? { status: 'no_match' }
+      : await recommend({ ...input, profile, cart: context.cart ?? [] }, data);
     if (result?.status === 'clarify') {
       if (!last?.result) kaydet(input, null);
       return yanit(v2, 'clarify', 'Hangi parçayı hangi bedenle kombinleyelim?');
     }
     if (result?.status === 'no_match') return yanit(v2, 'no_match', 'Bu koşullarda uygun bir kombin bulamadım. Bir koşulu değiştirmek ister misin?');
     if (result?.status !== 'ok') throw new Error('Motor yanıtı alınamadı');
-    const response = kombinYaniti(v2, input, result);
+    const response = kombinYaniti(v2, input, result, legacy);
     kaydet({ ...input, code: typeof result.anchor === 'string' ? result.anchor : result.anchor.code }, result);
     return response;
   }
@@ -83,7 +138,7 @@ export function createChatServer({ resolve, recommend, data = {}, now = Date.now
     if (origin && !origins.has(origin)) return send(403, { error: 'İzin verilmeyen kaynak.' });
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    if (!['/chat', '/'].includes(req.url)) return send(404, { error: 'Adres bulunamadı.' });
+    if (!['/chat', '/'].includes(req.url.split('?')[0])) return send(404, { error: 'Adres bulunamadı.' });
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' });
       return res.end();
@@ -94,19 +149,44 @@ export function createChatServer({ resolve, recommend, data = {}, now = Date.now
     try {
       const chunks = [];
       let bytes = 0;
-      for await (const chunk of req) {
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
         bytes += chunk.length;
-        if (bytes > 32768) return send(413, { error: 'İstek çok büyük.' });
+        if (bytes > 16384) { req.resume(); return send(413, { error: 'İstek çok büyük.' }); }
         chunks.push(chunk);
       }
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (!body || !gecerli(body)) return send(400, { error: 'Geçersiz sohbet isteği.' });
     } catch { return send(400, { error: 'Geçersiz JSON.' }); }
+    const v2 = body.context?.stylist_v === 2;
+    if (pending.size >= 24 || pending.has(body.session_id)) {
+      return send(200, yanit(v2, 'error', 'Bir istek işleniyor. Biraz sonra tekrar dene.'));
+    }
+    pending.add(body.session_id);
     try { send(200, await chat(body)); }
-    catch { send(200, yanit(body.context?.stylist_v === 2, 'error', 'Şu an kombini doğrulayamıyorum. Tekrar deneyebilir misin?')); }
+    catch { send(200, yanit(v2, 'error', 'Şu an kombini doğrulayamıyorum. Tekrar deneyebilir misin?')); }
+    finally { pending.delete(body.session_id); }
   });
 }
 
+async function optional(name) {
+  const url = new URL(name, import.meta.url);
+  try { return await import(url); }
+  catch (error) {
+    if (error.code === 'ERR_MODULE_NOT_FOUND' && error.url === url.href) return {};
+    throw error;
+  }
+}
+
 if (import.meta.main) {
-  createChatServer().listen(3000, '127.0.0.1', () => console.log('Kıvrım: http://localhost:3000/chat'));
+  const port = Number(sunucuAyarlari().BOT_PORT ?? 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('BOT_PORT 1–65535 olmalı.');
+  const [engine, data, kombin, musteri] = await Promise.all([
+    optional('./engine/index.mjs'), optional('./data/index.mjs'), optional('./kombin.mjs'), optional('./musteri.mjs'),
+  ]);
+  const server = createChatServer({ recommend: engine.recommend, data, kombin, musteri });
+  server.on('error', error => {
+    console.error(error.code === 'EADDRINUSE' ? 'Bot portu kullanımda. BOT_PORT ile değiştir.' : 'Bot başlatılamadı.');
+    process.exitCode = 1;
+  });
+  server.listen(port, '127.0.0.1', () => console.log(`Kıvrım: http://localhost:${port}/chat`));
 }

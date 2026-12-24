@@ -1,4 +1,5 @@
-const kod = value => typeof value === 'string' && /^MP\d{1,15}$/.test(value);
+import { gecerliBeden, gecerliKod } from './llm.mjs';
+import { norm } from './intent.mjs';
 const fiyat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
 const tl = k => `${fiyat.format(k / 100)} TL`;
 const tutar = k => Number.isSafeInteger(k) && k >= 0;
@@ -16,13 +17,16 @@ export function netlestir(v2, input) {
 }
 
 // Yalnızca motorun doğruladığı sonuçlar kart ve sepet işlemi üretebilir.
-export function kombinYaniti(v2, input, result) {
+export function kombinYaniti(v2, input, result, legacy = false) {
   const { anchor, items, extraK, totalK } = result;
   const code = typeof anchor === 'string' ? anchor : anchor?.code;
-  if (!kod(code) || (input.code && input.code !== code) || !Array.isArray(items) || items.length !== 2 ||
-      !tutar(extraK) || !tutar(totalK) || extraK > totalK ||
-      items.some(p => !kod(p?.code) || p.in_stock === false) ||
-      new Set([code, ...items.map(p => p.code)]).size !== 3) throw new Error('Geçersiz kombin');
+  const avoid = new Set(input.exclude.map(norm));
+  if (!gecerliKod(code) || (input.code && input.code !== code) || !Array.isArray(items) ||
+      (legacy ? items.length < 1 || items.length > 3 : items.length !== 2) ||
+      !tutar(extraK) || (!legacy && (!tutar(totalK) || extraK > totalK)) ||
+      items.some(p => !gecerliKod(p?.code) || p.in_stock !== true || !gecerliBeden(p.size) ||
+        p.stock_count === 0 || avoid.has(norm(p.color))) ||
+      new Set([code, ...items.map(p => p.code)]).size !== items.length + 1) throw new Error('Geçersiz kombin');
 
   const scope = input.budgetK === null ? null : input.scope;
   const remainingK = scope ? input.budgetK - (scope === 'all' ? totalK : extraK) : null;
@@ -36,9 +40,10 @@ export function kombinYaniti(v2, input, result) {
     deltaK = extraK - old.extraK;
     if (input.action === 'cheaper' && deltaK >= 0) throw new Error('Daha ucuz değil');
   }
-  const cards = items.map(p => p.in_stock === true && typeof p.size === 'string' && /^[\p{L}\d .\/-]{1,20}$/u.test(p.size)
-    ? `${p.code} [[sepet:${p.code}:${p.size}]]` : p.code);
+  const cards = items.map(p => `${p.code} [[sepet:${p.code}:${p.size}]]`);
   const kazanc = deltaK < 0 ? ` Tasarrufun ${tl(-deltaK)}.` : '';
-  const text = `${code} sabit. ${cards.join(' ve ')} ile ek tutar ${tl(extraK)}, toplam ${tl(totalK)}.${kazanc}`;
+  const toplam = legacy ? '' : `, toplam ${tl(totalK)}`;
+  const isaret = legacy ? ` [[kombin:${items.map(p => `${p.code}:${p.size}`).join(',')}]]` : '';
+  const text = `${code} sabit. ${cards.join(' ve ')} ile ek tutar ${tl(extraK)}${toplam}.${kazanc}${isaret}`;
   return yanit(v2, 'ok', text, { anchor: code, changed, deltaK, remainingK, scope });
 }
